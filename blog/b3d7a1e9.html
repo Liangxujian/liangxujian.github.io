@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+
+
+<html lang="zh-CN">
+  
+
+    <head>
+      <meta charset="utf-8" />
+        
+      <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1, maximum-scale=1"
+      />
+      <title>家庭 NAS 部署方案：一台老笔记本 + 几块机械硬盘 |  Liangxj</title>
+  <meta name="generator" content="hexo-theme-ayer">
+      
+      <link rel="shortcut icon" href="/lxj.ico" />
+       
+<link rel="stylesheet" href="/dist/main.css">
+
+      
+<link rel="stylesheet" href="/css/fonts/remixicon.css">
+
+      <link rel="stylesheet" href="/css/custom.css?v=202611207" /> 
+      <script src="https://cdn.staticfile.org/pace/1.2.4/pace.min.js"></script>
+       
+ 
+
+      <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@sweetalert2/theme-bulma@5.0.1/bulma.min.css"
+      />
+      <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.0.19/dist/sweetalert2.min.js"></script>
+
+      <!-- mermaid -->
+      
+      <style>
+        .swal2-styled.swal2-confirm {
+          font-size: 1.6rem;
+        }
+      </style>
+    <link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
+<link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /></head>
+  </html>
+</html>
+
+
+
+
+
+
+
+
+<body>
+  <div id="app">
+    
+      
+    <main class="content on">
+      <section class="outer">
+  <article
+  id="post-家庭NAS部署方案-老笔记本与机械硬盘"
+  class="article article-type-post"
+  itemscope
+  itemprop="blogPost"
+  data-scroll-reveal
+>
+  <div class="article-inner">
+    
+    <header class="article-header">
+       
+<h1 class="article-title sea-center" style="border-left:0" itemprop="name">
+  家庭 NAS 部署方案：一台老笔记本 + 几块机械硬盘
+</h1>
+ 
+
+      
+    </header>
+     
+    <div class="article-meta">
+      <a href="/blog/b3d7a1e9.html" class="article-date">
+  <time datetime="2026-12-01T02:30:00.000Z" itemprop="datePublished">2026-12-01</time>
+</a> 
+  <div class="article-category">
+    <a class="article-category-link" href="/categories/%E7%BC%96%E7%A8%8B/">编程</a> / <a class="article-category-link" href="/categories/%E7%BC%96%E7%A8%8B/NAS/">NAS</a>
+  </div>
+  
+<div class="word_count">
+    <span class="post-time">
+        <span class="post-meta-item-icon">
+            <i class="ri-quill-pen-line"></i>
+            <span class="post-meta-item-text"> 字数统计:</span>
+            <span class="post-count">8.7k</span>
+        </span>
+    </span>
+
+    <span class="post-time">
+        &nbsp; | &nbsp;
+        <span class="post-meta-item-icon">
+            <i class="ri-book-open-line"></i>
+            <span class="post-meta-item-text"> 阅读时长≈</span>
+            <span class="post-count">32 分钟</span>
+        </span>
+    </span>
+</div>
+ 
+    </div>
+      
+    <div class="tocbot"></div>
+
+
+
+
+  
+    <div class="article-entry" itemprop="articleBody">
+       
+  <blockquote>
+<p>适用场景：家里一台老式笔记本电脑 + 若干机械硬盘；<strong>可能没有公网 IP</strong>；要求合盖/锁屏/不亮屏状态下即可完成文件的上传、下载与移动；安全性优先。</p>
+<p>版本：v2（2026-12-01）｜初版 2026-11-25<br>
+本版修订：补充 CMR/SMR 选盘、fnOS 组池硬约束、无头启动可靠性、合盖散热与温度阈值、故障排查；修正外网速度归因与 Tailscale 寻址方式；统一 USB 盘定位；补充云备份流量成本与价格来源。</p>
+<p><strong>只想尽快跑起来？</strong> 直接翻到第十节「落地清单」照着勾选，碰到卡点再回来查对应章节。想先判断手头这台老笔记本值不值得折腾，看〇和 4.2 的资质检查——那一节不过关，后面都是白做。</p>
+</blockquote>
+<hr>
+<h2 id="〇-先记住三件事-决定这个方案成不成">〇、先记住三件事（决定这个方案成不成）</h2>
+<ol>
+<li><strong>外网访问速度的上限是你家的上行带宽，不是下行。</strong> 家宽常见 500M/1000M 下行配 30~50M 上行，所以「打洞成功」也只能跑到几十 Mbps。别指望外网拖文件像本地一样快。</li>
+<li><strong>机械盘先看 CMR 还是 SMR，再谈容量和价格。</strong> SMR 盘做阵列重建会慢到超时，甚至被系统判为故障踢出池。详见 2.3。</li>
+<li><strong>黑屏 7×24 的前提，是你能远程处理「启动阶段」的问题。</strong> 装完系统只是第一步，BIOS 断电自启、开机免按键、系统更新后自动恢复，这三件不做，「合盖运行」就是个定时炸弹。详见 4.2。</li>
+</ol>
+<hr>
+<h2 id="一-需求拆解">一、需求拆解</h2>
+<table>
+<thead>
+<tr>
+<th>需求</th>
+<th>对应技术方案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>老笔记本 7×24 运行、不接显示器</td>
+<td>无头（Headless）服务器系统，管理全走 Web/SSH</td>
+</tr>
+<tr>
+<td>合盖/锁屏也能工作</td>
+<td>关闭休眠/睡眠 + 关闭合盖挂起 + <strong>BIOS 开机免按键、断电自启</strong></td>
+</tr>
+<tr>
+<td>文件上传、下载、移动</td>
+<td>Web 文件管理器 + SMB/WebDAV + 手机/电脑客户端</td>
+</tr>
+<tr>
+<td>无公网 IP 也能外网访问</td>
+<td>内网穿透/组网：Tailscale（首选）/ fn Connect / frp</td>
+</tr>
+<tr>
+<td>异常重启后自动恢复</td>
+<td>BIOS 断电自启 + GRUB 默认项正常 + 不设开机密码</td>
+</tr>
+<tr>
+<td>安全性</td>
+<td>分层加固：账号、加密、防火墙、备份</td>
+</tr>
+<tr>
+<td>停电不丢数据</td>
+<td>电池仅作短时缓冲；<strong>真正的方案是 UPS + 监控，见 2.5</strong></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="二-硬件准备与老笔记本注意事项">二、硬件准备与老笔记本注意事项</h2>
+<h3 id="2-1-系统盘">2.1 系统盘</h3>
+<p>笔记本自带的内置硬盘（64GB 起步即可）装 NAS 系统专用，<strong>不要</strong>把唯一的数据副本放在系统盘上。</p>
+<blockquote>
+<p>fnOS 官方说明：系统盘除系统分区外的剩余容量<strong>可以</strong>单独组一个存储空间，但<strong>不能组阵列（RAID）、也不能扩容</strong>（<a target="_blank" rel="noopener" href="https://help.fnnas.com/articles/v1/volume/create">官方文档</a>）。所以系统盘剩余空间只能当「临时/非关键区」，不能当冗余数据区。</p>
+</blockquote>
+<p>老笔记本多数只有一个硬盘位，这意味着：<strong>数据盘要靠光驱位托架或 USB 接入</strong>。这会直接引出 2.2 的约束。</p>
+<h3 id="2-2-数据盘怎么接-这条决定你能不能组阵列">2.2 数据盘怎么接（这条决定你能不能组阵列）</h3>
+<p>优先级：<strong>内置 SATA / 光驱位 SATA ＞ USB 3.0</strong>。</p>
+<blockquote>
+<p>⚠️ <strong>fnOS 硬约束</strong>：不同类型、接口协议、连接方式、逻辑扇区大小不同的硬盘，<strong>不能用于组同一个存储空间</strong>（<a target="_blank" rel="noopener" href="https://help.fnnas.com/articles/v1/volume/create">官方文档</a>）。</p>
+<p>也就是说：一块走内置 SATA、一块走 USB 外接盘，这两块盘<strong>组不进同一个存储空间</strong>，TRAID 直接不可用。</p>
+</blockquote>
+<p>因此：</p>
+<ul>
+<li>想用 TRAID/RAID 获得冗余 → 所有成员盘必须走<strong>同一种接口</strong>（都走 SATA 最稳）；</li>
+<li>光驱位托架注意厚度规格（12.7mm / 9.5mm），买错装不进。</li>
+</ul>
+<h3 id="2-3-买盘必看：cmr-还是-smr">2.3 买盘必看：CMR 还是 SMR</h3>
+<p>2020 年之后，大量消费级大容量机械盘（尤其是某些 2TB 以上的蓝盘、红盘、酷鱼系列）是 SMR（叠瓦式）。SMR 盘的问题：</p>
+<ul>
+<li>随机写入极慢，持续写入几十 GB 后会「卡死」几分钟；</li>
+<li><strong>做 RAID/TRAID 重建时，重建时间可能长到数天甚至超时失败</strong>——这意味着「坏一块盘不丢数据」这个前提直接不成立。</li>
+</ul>
+<p>怎么确认：按<strong>具体型号</strong>查厂商官方 datasheet（规格书）里的 <code>Recording Technology</code> 一栏，写 CMR / Conventional Magnetic Recording 才是；写 SMR / Shingled 就是叠瓦盘。希捷、西数、东芝官网的产品页面都能下到对应型号的 PDF，搜「型号 + CMR」通常也能找到实测结论。</p>
+<blockquote>
+<p>⚠️ <strong>型号命名不可靠</strong>：西数 2020 年曾在红盘系列里混用 SMR 盘而未标注，舆论发酵后才补标。所以只认<strong>具体型号的 datasheet</strong>，不认系列名和宣传词。</p>
+<p>NAS 专用盘（红盘 Plus、酷狼、企业盘）目前基本都是 CMR，多花的那点钱是给「重建能成功」买的保险。</p>
+</blockquote>
+<h3 id="2-4-散热：合盖运行的隐藏代价">2.4 散热：合盖运行的隐藏代价</h3>
+<p>合盖不是纯软件设置，它是个<strong>物理动作</strong>：</p>
+<ul>
+<li>很多笔记本从键盘面缝隙进风，合盖后进风量骤降；出风口在转轴处的机型，合盖后缝隙也会变窄；</li>
+<li>机械盘工作温度建议 <strong>≤45℃</strong>，长期高于 <strong>50℃</strong> 会显著缩短寿命；</li>
+<li>老笔记本 + 机械盘 + 合盖，是三个不利因素叠加。</li>
+</ul>
+<p>对策（按有效性排序）：</p>
+<ol>
+<li><strong>干脆不合盖</strong>：接一个 HDMI 假负载（dummy plug，十几块钱），系统认为有显示器，屏幕亮度调到最低或直接关屏。这是最推荐的办法——不用拆机，插上就行；
+<ul>
+<li>断开屏幕排线确实更彻底，但屏线要穿过转轴、接口是 ZIF 插座，拆装不当会断针或让屏幕彻底不亮，部分机型屏线还集成摄像头与天线。<strong>不建议非拆机熟练者尝试</strong>；</li>
+</ul>
+</li>
+<li>必须合盖：确认出风口方向不被遮挡，机身四角垫高 1~2cm，夏天加散热支架；</li>
+<li>在 fnOS 里盯硬盘温度，设告警阈值 <strong>50℃</strong>，超过就查风道。</li>
+</ol>
+<h3 id="2-5-电池：不要把它当-ups">2.5 电池：不要把它当 UPS</h3>
+<p>把电池当 UPS 是个常见的过度乐观判断：</p>
+<ul>
+<li>老电池容量衰减严重，可能只撑 10~20 分钟，停电稍久照样硬断电；</li>
+<li>长期 7×24 满电浮充，<strong>正是电池鼓包的成因</strong>——和「鼓包必须拆」自相矛盾。</li>
+</ul>
+<p>按这个顺序处理：</p>
+<ol>
+<li>电池已鼓包 → <strong>立即拆</strong>，没有讨论余地；</li>
+<li>电池健康、BIOS 支持充电阈值（如联想的养护模式、戴尔的电源管理）→ 设 <strong>60% 上限</strong>，保留作短时缓冲；</li>
+<li>其他情况 → 拆掉电池，把钱花在一台<strong>带 USB 通信的入门 UPS</strong>（约 ¥200~400）上。这才是「停电不丢数据」。</li>
+</ol>
+<blockquote>
+<p>注意：部分笔记本拆电池后会限制 CPU 功耗、降频运行。对 NAS 影响不大，知道即可。</p>
+</blockquote>
+<h4 id="ups-怎么接：fnos-已原生支持-不需要装-nut">UPS 怎么接：fnOS 已原生支持，不需要装 NUT</h4>
+<p>fnOS 自 v0.8.27 起内置 UPS 功能，支持 USB 通讯协议，断电后自动安全关机。UPS 用 USB 线接到 NAS 上即可：</p>
+<ol>
+<li>系统设置 → <strong>UPS 管理</strong> → 启用 UPS 支持；</li>
+<li>选择识别到的 UPS 型号；</li>
+<li>关机等待方式选「电量不足」（默认阈值约 15%）或「自定义时间」；</li>
+<li>勾选「按关机时间同步通知 UPS 关闭电源」（部分 UPS 需要，否则底电放空）。</li>
+</ol>
+<blockquote>
+<p>⚠️ <strong>社区用户实测过的坑（非官方文档记载）</strong>：UPS 型号识别失败时，界面会一直显示 <strong>0% 电量</strong>，随后按「电量不足」逻辑<strong>直接自动关机</strong>——远程重启后机器就起不来了。飞牛社区有该现象的反馈帖。所以启用后第一件事是确认电量百分比是合理数值，而不是 0。型号认不出就换一根数据线，或先查该型号的兼容性反馈，别带着 0% 跑。</p>
+</blockquote>
+<p><strong>什么情况才需要 NUT</strong>：UPS 没有 USB 通讯口（纯后备式无通信款），或者你要更复杂的策略（多机联动、自定义关机脚本）。有通讯口就用原生，别多套一层。</p>
+<h3 id="2-6-usb-盘盒的实际定位">2.6 USB 盘盒的实际定位</h3>
+<ul>
+<li><strong>2.5 寸盘盒</strong>：从笔记本 USB 口取电，老机器 USB 供电偏弱，大容量盘启动电流不够会掉盘；</li>
+<li><strong>3.5 寸盘盒/底座</strong>：必须用独立电源适配器，反而更稳；</li>
+<li>无论哪种，USB 链路都可能因省电策略、线材质量、供电波动而瞬时断连。对单盘是「文件传一半失败」，对阵列是<strong>池降级</strong>。</li>
+</ul>
+<p><strong>结论：USB 只做冷备盘、临时扩容、离线归档，永不做阵列成员、也不放唯一副本。</strong></p>
+<h3 id="2-7-其他">2.7 其他</h3>
+<ul>
+<li><strong>网络</strong>：网线直连路由器，Wi-Fi 做 NAS 又慢又不稳；</li>
+<li><strong>摆放</strong>：机械盘怕震，放在不会被碰到、不会被踢到的固定位置；</li>
+<li><strong>清灰</strong>：长期运行前先清一次出风口和风扇。</li>
+</ul>
+<hr>
+<h2 id="三-系统选型">三、系统选型</h2>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>优点</th>
+<th>缺点</th>
+<th>适合</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>飞牛 fnOS（推荐）</strong></td>
+<td>国产免费、中文、Web 文件管理器体验好、自带 fn Connect 穿透、支持 TRAID（类 RAID 扩展）、手机 App 齐全</td>
+<td>社区较新；组池对接口一致性要求严</td>
+<td>本方案首选</td>
+</tr>
+<tr>
+<td>OpenMediaVault + Docker</td>
+<td>老牌、轻量、老笔记本跑得动</td>
+<td>中文生态弱、配置略繁琐</td>
+<td>喜欢折腾</td>
+</tr>
+<tr>
+<td>TrueNAS SCALE</td>
+<td>功能最全、ZFS 快照与校验最强</td>
+<td>吃内存（8GB 起）、机械盘 + 老本子偏重</td>
+<td>硬件较好，见第十一节</td>
+</tr>
+<tr>
+<td>Windows + 各类软件</td>
+<td>上手最简单</td>
+<td>合盖/更新/休眠坑多，长期运行不稳</td>
+<td>不推荐做 NAS</td>
+</tr>
+</tbody>
+</table>
+<p><strong>结论：装飞牛 fnOS。</strong> 对「无公网 IP + 手机/电脑随时传文件 + 网页端直接移动文件」这套需求，它是开箱即用的。</p>
+<p><strong>什么情况下才该改选 TrueNAS</strong>（三条同时满足再考虑）：内存 ≥8GB、所有数据盘都能走 SATA、你确实需要 ZFS 的数据校验或块级复制。否则 fnOS 更省事。详见第十一节。</p>
+<hr>
+<h2 id="四-部署步骤-fnos-主线">四、部署步骤（fnOS 主线）</h2>
+<h3 id="4-1-安装系统">4.1 安装系统</h3>
+<ol>
+<li>用另一台电脑做启动 U 盘（Rufus / 官方烧录工具写入 fnOS 镜像）；</li>
+<li>笔记本插 U 盘启动，把 fnOS 装到<strong>内置硬盘</strong>（系统盘），数据盘先不接或留空；</li>
+<li>安装完成后在路由器后台找到这台机器的 IP（或看安装界面显示的地址），记下来，例如 <code>192.168.1.10</code>；</li>
+<li>换另一台电脑浏览器访问 <code>http://192.168.1.10:5666</code>，能进管理界面，才算安装完成。</li>
+</ol>
+<blockquote>
+<p>端口说明：fnOS 自 V0.8.22 起默认 HTTP <strong>5666</strong> / HTTPS <strong>5667</strong>；公测期 8000/8001 仍可访问，正式版后停用。老教程里的 8000 就是历史遗留（<a target="_blank" rel="noopener" href="https://help.fnnas.com/articles/v1/settings/port-customization.md">官方文档</a>）。</p>
+</blockquote>
+<h3 id="4-2-无头启动配置-先做这个-再谈合盖">4.2 无头启动配置（先做这个，再谈合盖）</h3>
+<p>这一步是「黑屏 7×24」的地基。目标：<strong>任何情况下断电重启，机器都能自己起来、自己进系统、不需要人按任何键。</strong></p>
+<h4 id="先做资质检查：这台机器到底适不适合无人值守">先做资质检查：这台机器到底适不适合无人值守</h4>
+<p><strong>在装系统之前</strong>，先进 BIOS 确认下面三项能不能找到。找不到就是找不到，不是你设置错了——很多家用消费本（小新、无畏、暗影精灵这类）根本没做这个选项。</p>
+<table>
+<thead>
+<tr>
+<th>必查项</th>
+<th>常见叫法</th>
+<th>找不到的后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>断电恢复自启</td>
+<td>Restore on AC Power Loss / After Power Failure / Wake on AC / Power On When AC Detected</td>
+<td><strong>停电后就停在那儿</strong>，必须有人按电源键</td>
+</tr>
+<tr>
+<td>开机密码可关闭</td>
+<td>Power-On Password / Supervisor Password</td>
+<td>卡在输入框，黑屏状态无法输入</td>
+</tr>
+<tr>
+<td>启动顺序可固定</td>
+<td>Boot Order / Boot Priority</td>
+<td>插了 U 盘可能从别处引导，一般都有</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>经验值：商务本（ThinkPad T/X、Dell Latitude、HP EliteBook）这三项基本齐；家用消费本经常整项缺失第一项。</p>
+</blockquote>
+<h4 id="如果没有-断电恢复自启-怎么办">如果没有「断电恢复自启」，怎么办</h4>
+<p>按现实程度排序：</p>
+<ol>
+<li><strong>换机器</strong>（最省事，也最推荐）：二手商务本几百块，BIOS 该有的选项都有。这比后面所有补救都便宜；</li>
+<li><strong>接受半自动</strong>：配 UPS 让非计划断电尽量不发生，但真停电恢复后仍需人按一次电源键。前提是你接受「出差一周回来发现 NAS 停了」；</li>
+<li><strong>智能插座 + 远程断电重启</strong>：只解决「你想远程硬重启」的场景（断电 30 秒再送电），<strong>解决不了停电后自启</strong>，不要混淆；</li>
+<li><strong>Wake on LAN</strong>：多数笔记本只支持从睡眠唤醒，S5（完全关机）状态唤不醒。想依赖它，先在关机状态下实测一次能唤醒再说。</li>
+</ol>
+<h4 id="三项都在-再往下配">三项都在，再往下配</h4>
+<p>进 BIOS（开机按 F2/Del/F10，视品牌），逐项设置：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>要设成</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Restore on AC Power Loss / 断电恢复</td>
+<td><strong>Power On</strong></td>
+<td>停电恢复后自动开机，否则要人按电源键</td>
+</tr>
+<tr>
+<td>Power-On Password / 开机密码</td>
+<td><strong>关闭</strong></td>
+<td>有密码就卡在输入框，黑屏状态无法输入</td>
+</tr>
+<tr>
+<td>Fast Boot</td>
+<td><strong>关闭</strong></td>
+<td>快速启动会跳过 USB/网卡初始化，可能让启动盘识别异常</td>
+</tr>
+<tr>
+<td>Boot Error Wait / F1 on Error</td>
+<td><strong>关闭或不等待</strong></td>
+<td>键盘没接、风扇报错都可能让它停下来等人按键</td>
+</tr>
+<tr>
+<td>Boot Order</td>
+<td>固定为<strong>系统盘第一</strong></td>
+<td>插了 U 盘/移动硬盘时不至于从别处引导</td>
+</tr>
+<tr>
+<td>PXE / 网络启动</td>
+<td>关闭或排到最后</td>
+<td>避免开机多等几十秒甚至卡住</td>
+</tr>
+</tbody>
+</table>
+<p>进系统后再补两件：</p>
+<ol>
+<li><strong>GRUB 超时</strong>：默认项必须是正常启动，超时设 2~3 秒（不要设 0——真出问题时你还需要它进恢复模式）；</li>
+<li><strong>更新后的自恢复必须实测</strong>：fnOS 并没有「更新后是否等待确认」这类细粒度开关，这件事只能靠验证——手动做一次系统更新，观察它能否自己重启并回到 Web 界面。如果更新后停在需要人工确认的状态，那「黑屏 7×24」就有漏洞，出路只有两条：关掉自动更新、改成定期手动更新（更新时先开盖操作）；或者接受这个风险，把键盘和 HDMI 线常备在机器旁（见 9.5）。</li>
+</ol>
+<p><strong>验证方法</strong>：不接显示器、合盖状态下，直接拔电源再插上，等 3 分钟，看 Web 能否访问。这一步过不了，后面所有设置都白搭。</p>
+<h3 id="4-3-合盖-锁屏不中断">4.3 合盖/锁屏不中断</h3>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1) 彻底屏蔽睡眠相关 target（比只改 logind.conf 更硬）</span></span><br><span class="line">sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2) 改合盖行为</span></span><br><span class="line">sudo nano /etc/systemd/logind.conf</span><br></pre></td></tr></table></figure>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">HandleLidSwitch=ignore</span><br><span class="line">HandleLidSwitchExternalPower=ignore</span><br></pre></td></tr></table></figure>
+<blockquote>
+<p><code>HandleLidSwitchDocked=ignore</code> 只在「接了扩展坞」时才生效，家用场景可加可不加，不是必须项。</p>
+</blockquote>
+<ol start="3">
+<li><strong>让配置生效</strong>（这步最常被漏掉，不重启等于没改）：</li>
+</ol>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">sudo systemctl restart systemd-logind</span><br></pre></td></tr></table></figure>
+<blockquote>
+<p>重启 logind 会终止当前会话，SSH 会断。更省心的做法是直接 <code>sudo reboot</code> 重启一次整机。</p>
+</blockquote>
+<ol start="4">
+<li>
+<p><strong>验证顺序（重要，别搞反）</strong>：</p>
+<p>不要「改配置 → 合盖 → 验证」。正确顺序是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">改配置 → 重启 → 不接显示器开机 → 等 2 分钟</span><br><span class="line">→ 另一台设备访问 http://192.168.1.10:5666 能进</span><br><span class="line">→ 确认能 SSH 或能进 Web 终端</span><br><span class="line">→ 最后才合盖</span><br></pre></td></tr></table></figure>
+<p>一旦顺序搞反、合盖后连不上，你还得开盖、接显示器、接键盘，问题会被放大。</p>
+</li>
+<li>
+<p><strong>留一条回滚路</strong>：</p>
+<ul>
+<li>改之前先 <code>sudo cp /etc/systemd/logind.conf /etc/systemd/logind.conf.bak</code>；</li>
+<li>确认 <code>systemctl status systemd-logind</code> 没有报错；</li>
+<li>最好在改之前就把 SSH 密钥登录配好，这样即使 Web 挂了也能进。</li>
+</ul>
+</li>
+<li>
+<p>⚠️ <strong>系统更新会重置这类系统级修改</strong>，每次大版本更新后重做 4.2 的验证流程。</p>
+</li>
+</ol>
+<h3 id="4-4-硬盘与存储空间">4.4 硬盘与存储空间</h3>
+<ol>
+<li>
+<p>Web 管理界面 → 系统设置 → 存储空间管理 → 创建存储空间；</p>
+</li>
+<li>
+<p><strong>先选文件系统</strong>（fnOS 支持三种，建成后再改要重建）：</p>
+<table>
+<thead>
+<tr>
+<th>文件系统</th>
+<th>特点</th>
+<th>建议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Btrfs</strong></td>
+<td>支持快照、校验、压缩，资源占用适中</td>
+<td><strong>家用首选</strong>，能玩快照防误删</td>
+</tr>
+<tr>
+<td>ZFS</td>
+<td>校验最强，内存要求高（8GB 起）</td>
+<td>内存够、盘全走 SATA 再考虑</td>
+</tr>
+<tr>
+<td>ext4</td>
+<td>最稳最省资源，<strong>没有快照</strong>（但 fnOS 的回收站仍可用，能防误删）</td>
+<td>硬件很弱、只要稳定时选</td>
+</tr>
+</tbody>
+</table>
+</li>
+<li>
+<p><strong>选盘有硬约束</strong>：接口协议、连接方式、逻辑扇区大小不同的盘不能组同一存储空间（见 2.2）。买盘前先想清楚哪些盘走 SATA、哪些走 USB，USB 的那块只能单独成池。</p>
+</li>
+<li>
+<p><strong>选存储模式</strong>：</p>
+<ul>
+<li><strong>2 块及以上、接口一致</strong> → TRAID（容忍盘容量不一致，坏一块不丢数据）；</li>
+<li><strong>1 块盘</strong> → 单盘模式，<strong>没有任何冗余</strong>，只能靠备份；</li>
+<li>⚠️ TRAID 的「坏一块不丢数据」前提是<strong>至少 2 块盘</strong>且组池成功，单盘模式不适用。</li>
+</ul>
+</li>
+<li>
+<p><strong>容量预估</strong>（建池前先算，避免建完发现不够）：</p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>有效容量</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单盘</td>
+<td>盘容量</td>
+<td>无冗余</td>
+</tr>
+<tr>
+<td>2 盘 TRAID/镜像</td>
+<td>较小盘容量</td>
+<td>可用一半</td>
+</tr>
+<tr>
+<td>3 盘 TRAID/RAID5</td>
+<td>约为 (盘数−1) × 最小盘容量</td>
+<td>可用约 2/3</td>
+</tr>
+</tbody>
+</table>
+<p>再留 <strong>20% 余量</strong>，机械盘写满后性能会明显下降。</p>
+</li>
+</ol>
+<h3 id="4-5-创建共享与账号">4.5 创建共享与账号</h3>
+<ol>
+<li>建 2~3 个用户（如 <code>dad</code>、<code>mom</code>、<code>guest</code>），<strong>禁用默认 admin 弱口令</strong>，各用户密码独立；</li>
+<li>按文件夹分配权限：家庭照片/视频（全家可读写）、私人文档（仅本人）、下载缓存（开放写、禁止读敏感目录）；</li>
+<li>先建目录结构再放数据，避免后期搬文件——<strong>跨存储空间移动是「复制+删除」</strong>，机械盘速度下 1TB 要跑 2~3 小时（见 6.2）。</li>
+</ol>
+<hr>
+<h2 id="五-无公网-ip-的远程访问方案">五、无公网 IP 的远程访问方案</h2>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>原理</th>
+<th>速度上限</th>
+<th>难度</th>
+<th>建议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Tailscale（首选）</strong></td>
+<td>WireGuard 组网，NAT 打洞直连</td>
+<td><strong>受家里上行带宽限制</strong>（常见 30~50Mbps）；打洞失败走中继会更慢</td>
+<td>极低，装 App 登录即可</td>
+<td>首选；个人免费版够用</td>
+</tr>
+<tr>
+<td><strong>fn Connect</strong></td>
+<td>fnOS 官方中转/穿透</td>
+<td>免费版限速；付费版官方宣传约 40Mbps</td>
+<td>零配置</td>
+<td>备用通道</td>
+</tr>
+<tr>
+<td>frp + 有公网 IP 的 VPS</td>
+<td>自建转发</td>
+<td>取决于 VPS 带宽</td>
+<td>中</td>
+<td>已有 VPS 才考虑</td>
+</tr>
+<tr>
+<td>IPv6 + DDNS</td>
+<td>部分宽带可申请 IPv6 公网</td>
+<td>直连，上限仍受上行限制</td>
+<td>中</td>
+<td>运营商支持时锦上添花</td>
+</tr>
+<tr>
+<td>Cloudflare Tunnel</td>
+<td>免费隧道</td>
+<td>国内速度一般</td>
+<td>中</td>
+<td>网页轻度访问可用</td>
+</tr>
+</tbody>
+</table>
+<p><strong>推荐组合</strong>：</p>
+<ol>
+<li><strong>主力：Tailscale</strong>。NAS 和手机/随身电脑都装，登录同一个账号；</li>
+<li><strong>备用：fn Connect</strong>，打洞失败时的中转兜底；</li>
+<li><strong>有余力</strong>：找运营商问 IPv6 公网地址，配 DDNS 做直连。</li>
+</ol>
+<blockquote>
+<p><strong>寻址方式别搞错</strong>（这是最容易混淆的一处）：</p>
+<ul>
+<li>
+<p>装完 Tailscale，设备拿到的是 <strong><code>100.x.x.x</code></strong> 地址（或 MagicDNS 名，如 <code>nas.xxxxx.ts.net</code>）。<strong>外网访问请用这个，不是 <code>192.168.1.10</code></strong>。</p>
+</li>
+<li>
+<p>想在手机上直接用 <code>192.168.1.10</code> 访问，必须先让 NAS 当 <strong>Subnet Router</strong>。这条链路上有<strong>四个开关</strong>，少任何一个都不通：</p>
+<p><strong>① NAS 端广播路由</strong></p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">sudo tailscale up --advertise-routes=192.168.1.0/24</span><br></pre></td></tr></table></figure>
+<p><strong>② NAS 端开启 IP 转发</strong>（官方要求，不做的话路由批了也不生效）</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">echo</span> <span class="string">&#x27;net.ipv4.ip_forward = 1&#x27;</span> | sudo <span class="built_in">tee</span> -a /etc/sysctl.d/99-tailscale.conf</span><br><span class="line"><span class="built_in">echo</span> <span class="string">&#x27;net.ipv6.conf.all.forwarding = 1&#x27;</span> | sudo <span class="built_in">tee</span> -a /etc/sysctl.d/99-tailscale.conf</span><br><span class="line">sudo sysctl -p /etc/sysctl.d/99-tailscale.conf</span><br></pre></td></tr></table></figure>
+<p><strong>③ 管理后台批准</strong><br>
+Tailscale 后台 → Machines → 该设备 → <strong>批准（Approve）这条路由</strong></p>
+<p><strong>④ 客户端接受路由</strong>（最容易被漏掉的一步）</p>
+<table>
+<thead>
+<tr>
+<th>客户端</th>
+<th>操作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td>默认开启，一般无需处理</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>App 菜单勾选 <strong>Use Tailscale subnets</strong>，或 CLI <code>tailscale up --accept-routes</code></td>
+</tr>
+<tr>
+<td>Linux</td>
+<td><code>sudo tailscale up --accept-routes</code></td>
+</tr>
+<tr>
+<td>iOS / Android</td>
+<td>App 设置里打开 <strong>Use Tailscale subnets</strong></td>
+</tr>
+</tbody>
+</table>
+<p>只做了 ①②③、漏了 ④，现象就是「<code>tailscale status</code> 看着正常，但 <code>192.168.1.10</code> 一直连不上」。</p>
+</li>
+<li>
+<p>家用只有一个 NAS 要访问，<strong>用 <code>100.x</code> 更简单</strong>，不必配子网路由，也就没有上述四步。</p>
+</li>
+</ul>
+</blockquote>
+<blockquote>
+<p>原则：<strong>管理后台永远不直接暴露到公网</strong>。所有外网访问都走加密隧道或官方穿透，不开路由器端口映射，<strong>UPnP / DMZ 一律关闭</strong>。</p>
+</blockquote>
+<hr>
+<h2 id="六-不亮屏状态下完成上传-下载-移动">六、不亮屏状态下完成上传 / 下载 / 移动</h2>
+<p>标题说准确点：<strong>「不亮屏」是部署完成后的运行状态，不是一种操作方法。</strong> 本节讲的是：机器黑屏合盖时，你在别的设备上怎么操作它。</p>
+<h3 id="6-1-各种操作走哪条路">6.1 各种操作走哪条路</h3>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>上传</td>
+<td>手机 fnOS App / 电脑浏览器拖拽 / 电脑端同步盘客户端（指定目录自动双向同步）</td>
+</tr>
+<tr>
+<td>下载</td>
+<td>App 里点下载；电脑端用 SMB/WebDAV 挂成磁盘直接拷</td>
+</tr>
+<tr>
+<td>移动/整理</td>
+<td>网页版文件管理器剪切-粘贴、拖拽、批量重命名；手机 App 移动到其他目录</td>
+</tr>
+<tr>
+<td>自动化</td>
+<td>手机相册连家里 Wi-Fi 自动备份；电脑「下载」文件夹设为自动同步进 NAS</td>
+</tr>
+</tbody>
+</table>
+<p>电脑端挂载：Windows 资源管理器映射网络驱动器 <code>\\192.168.1.10\共享名</code>（外网时先连 Tailscale，改用 <code>\\100.x.x.x\共享名</code> 或 MagicDNS 名），或用 RaiDrive 挂 WebDAV。</p>
+<h3 id="6-2-移动-到底有多快-容易踩的预期差">6.2 「移动」到底有多快（容易踩的预期差）</h3>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>实际行为</th>
+<th>耗时感受</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>同一个存储空间内移动</td>
+<td>只改元数据</td>
+<td>秒级，几乎瞬间</td>
+</tr>
+<tr>
+<td>跨存储空间 / 跨盘移动</td>
+<td><strong>复制 + 删除</strong></td>
+<td>机械盘 100~150MB/s，<strong>1TB 约 2~3 小时</strong></td>
+</tr>
+<tr>
+<td>从手机上传 4K 视频</td>
+<td>受 Wi-Fi 与写入速度双重限制</td>
+<td>几 GB 也要几分钟</td>
+</tr>
+</tbody>
+</table>
+<p>所以建目录结构要在放数据之前想清楚，别事后大搬家。</p>
+<hr>
+<h2 id="七-安全加固清单-逐条执行">七、安全加固清单（逐条执行）</h2>
+<ol>
+<li><strong>账号</strong>：每用户独立强密码；开启<strong>两步验证（2FA）</strong>；禁止密码登录 SSH，只用密钥（或干脆不对局域网外开放 SSH）。
+<ul>
+<li>⚠️ 另外<strong>飞牛账号本身要单独开 2FA</strong>。fn Connect 的远程访问靠这个云账号做身份，账号被盗等于绕过你所有内网防线——这里说的不是 NAS 本地用户的 2FA，是登录 <a target="_blank" rel="noopener" href="http://fnnas.com">fnnas.com</a> 的那个账号，两者是两套东西。</li>
+</ul>
+</li>
+<li><strong>传输加密</strong>：外网访问一律走 Tailscale（WireGuard 加密）或 HTTPS；WebDAV/SMB 只在隧道内使用。</li>
+<li><strong>端口不暴露</strong>：路由器关闭 UPnP、DMZ、端口映射；管理后台仅监听局域网。</li>
+<li><strong>系统层面</strong>：自动更新安全补丁；关闭不需要的服务；SSH 改非默认端口并限内网访问；可加 fail2ban 防爆破。</li>
+<li><strong>数据加密</strong>（可选但推荐）：建存储空间时启用 fnOS 自带的加密功能，笔记本万一被物理接触，数据不裸奔。注意记牢密钥：加密卷丢了密钥，数据就彻底取不回。</li>
+<li><strong>权限最小化</strong>：guest 只读或禁用；敏感目录不进共享列表。</li>
+<li><strong>防丢防坏（最重要的一条）</strong>：<strong>RAID 不是备份</strong>。
+<ul>
+<li>机械盘会坏，遵循 3-2-1：NAS 一份 + 冷备盘一份 + 极重要文件（照片）云端一份；</li>
+<li>开启定期快照/回收站，防误删和勒索加密。</li>
+</ul>
+</li>
+<li><strong>硬盘健康</strong>：开启 SMART 监控和邮件/微信通知（fnOS 支持告警），坏道早发现。</li>
+<li><strong>物理安全</strong>：NAS 放固定位置；BIOS 开机密码与 4.2 的「免按键启动」是<strong>冲突</strong>的——要安全就设 BIOS 密码，要免按键就别设。二者只能选一个，家用建议选后者（机器在家里，物理接触风险低）。</li>
+</ol>
+<h3 id="7-1-备份要先把账算清">7.1 备份要先把账算清</h3>
+<p>3-2-1 说起来简单，落地前先算三个数：</p>
+<ul>
+<li><strong>现有数据总量</strong>：照片、视频、文档各多少 GB（这是冷备盘的最小容量）；</li>
+<li><strong>冷备盘容量</strong>：≥ 实际数据总量，<strong>再留 20%</strong>，因为备份是增量累积的；</li>
+<li><strong>更新频率</strong>：照片月增多少 GB，决定同步是「每月一次」还是「每周一次」。</li>
+</ul>
+<p>只备份「不可再生」的数据。电影、安装包、能重新下载的东西不必进冷备盘——那是在拿硬盘空间换心理安慰。</p>
+<hr>
+<h2 id="八-日常维护">八、日常维护</h2>
+<ul>
+<li><strong>每月</strong>：登录后台看硬盘 SMART 与告警记录；确认存储池状态是「正常」而非「降级」。</li>
+<li><strong>每季</strong>：抽查冷备盘——不是看「同步任务成功」，而是<strong>真的打开一个文件确认能读</strong>（备份没验证 = 没备份）。</li>
+<li><strong>每季</strong>：确认告警真能收到。故意制造一次告警（比如拔一块非成员盘），看手机/邮箱有没有动静。收不到告警的监控等于没装。</li>
+<li><strong>每半年</strong>：试一次快照恢复，随便删个测试文件再从快照里捞回来，确认流程通。</li>
+<li><strong>每年</strong>：清灰，检查 USB 盘盒与电源线接触，检查电池是否鼓包。</li>
+</ul>
+<hr>
+<h2 id="九-常见故障排查">九、常见故障排查</h2>
+<p>这一节是这份文档最该有的部分。出问题时按顺序查。</p>
+<h3 id="9-1-合盖后连不上">9.1 合盖后连不上</h3>
+<ol>
+<li>先开盖看机器是否还在运行（电源灯、风扇声）；</li>
+<li>若已关机/休眠 → 说明 <code>logind.conf</code> 没生效。检查是否执行了 <code>systemctl restart systemd-logind</code> 或重启过；</li>
+<li>若在运行但网络不通 → 网线/路由器 DHCP 问题，接显示器看 IP 是否变了（建议在路由器里给 NAS 绑定静态 IP）；</li>
+<li>若开机就卡住 → 看 9.5。</li>
+</ol>
+<h3 id="9-2-usb-盘掉线-存储空间异常">9.2 USB 盘掉线 / 存储空间异常</h3>
+<ol>
+<li><code>dmesg | tail -50</code> 看是否有 <code>reset SuperSpeed USB device</code>、<code>uas</code> 报错、<code>I/O error</code>；</li>
+<li>换线、换 USB 口（优先主板直出的后置口）、换带独立供电的盘盒；</li>
+<li>若确认是 UAS 协议不兼容，可在启动参数加 <code>usb-storage.quirks=&lt;VID:PID&gt;:u</code> 禁用 UAS；</li>
+<li>掉线后先检查存储池状态，<strong>降级状态下不要做大文件写入</strong>。</li>
+</ol>
+<h3 id="9-3-tailscale-连不上-很慢">9.3 Tailscale 连不上 / 很慢</h3>
+<ol>
+<li><code>tailscale status</code> 看连接类型：<code>direct</code> 是打洞成功，<code>relay</code> / <code>DERP</code> 是走中继（会慢很多）；</li>
+<li>一直是 relay → 多半是运营商 CGNAT 或防火墙限制 UDP，属正常现象，能用就行；</li>
+<li>是 direct 但速度只有几 Mbps → 先测家里<strong>上行带宽</strong>，多半是带宽本身的天花板，不是配置问题。</li>
+</ol>
+<h3 id="9-4-存储池降级">9.4 存储池降级</h3>
+<ol>
+<li>先停掉写入任务，尽量把重要数据备份出来；</li>
+<li>定位故障盘（SMART 报错、<code>dmesg</code> 报 I/O 错误的那块）；</li>
+<li>换盘后按界面提示重建。<strong>重建期间不要再折腾</strong>，SMR 盘在这个阶段可能跑几天。</li>
+</ol>
+<h3 id="9-5-开机没起来-最麻烦的一类">9.5 开机没起来（最麻烦的一类）</h3>
+<p>黑屏状态下遇到这个，只能物理接触。所以：</p>
+<ol>
+<li>优先预防——4.2 那一张表逐项做完，比任何补救都有效；</li>
+<li>应急准备：留一把键盘、一根 HDMI 线在机器旁边，别到时候找不到；</li>
+<li>常见原因：BIOS 报了风扇/CMOS 错误停在等待按键、启动顺序被 U 盘顶掉、系统更新后 GRUB 默认项异常。</li>
+</ol>
+<hr>
+<h2 id="十-落地清单">十、落地清单</h2>
+<h3 id="10-1-fnos-主线">10.1 fnOS 主线</h3>
+<ul>
+<li>[ ] 清灰、接网线、处理电池（鼓包必拆）</li>
+<li>[ ] <strong>装系统前先进 BIOS 做资质检查</strong>：确认有「断电恢复自启」；没有就按 4.2 的 fallback 决定换机器还是接受半自动</li>
+<li>[ ] <strong>BIOS 设置</strong>：断电自启 + 关开机密码 + 关快速启动 + 关报错等待 + 固定启动顺序</li>
+<li>[ ] 确认数据盘是 <strong>CMR</strong>，且接口类型一致（想组阵列就必须都走 SATA）</li>
+<li>[ ] U 盘安装 fnOS 到内置硬盘</li>
+<li>[ ] 不接显示器、拔插电源，验证能自动起来并访问到 Web（4.2）</li>
+<li>[ ] 设置合盖不休眠，重启后验证（4.3）</li>
+<li>[ ] 建存储空间：选 Btrfs，接口一致的盘组 TRAID，单盘只能靠备份</li>
+<li>[ ] 建用户、开 2FA（<strong>NAS 本地用户</strong> 和 <strong>飞牛云账号</strong> 是两套，都要开）、按目录分权限</li>
+<li>[ ] 手机/电脑装 Tailscale 并加入网络，开启 fn Connect 备用</li>
+<li>[ ] 手机相册自动备份 + 电脑同步盘配置</li>
+<li>[ ] 路由器关闭 UPnP/DMZ/端口映射</li>
+<li>[ ] 准备冷备盘，设同步计划，<strong>并验证能真的读出来</strong></li>
+</ul>
+<h3 id="10-2-truenas-备选路线">10.2 TrueNAS 备选路线</h3>
+<ul>
+<li>[ ] <strong>装系统前先进 BIOS 做资质检查</strong>（同 4.2）：确认有「断电恢复自启」，没有就按 fallback 决定换机器</li>
+<li>[ ] 确认内存 ≥8GB、数据盘全走 SATA</li>
+<li>[ ] <strong>BIOS 设置</strong>：断电自启 + 关开机密码 + 关快速启动 + 关报错等待</li>
+<li>[ ] 装系统到独立 Boot 设备（不要 U 盘常驻）</li>
+<li>[ ] mask 睡眠 target + 改 logind.conf + 重启验证</li>
+<li>[ ] 建池（2 盘 Mirror / 3~4 盘 RAIDZ1），建数据集</li>
+<li>[ ] 为各数据集建 SMB 共享，Windows 映射网络驱动器</li>
+<li>[ ] 配快照任务与复制任务</li>
+<li>[ ] 配 S.M.A.R.T. 测试与告警</li>
+<li>[ ] 升级后重做 logind 配置</li>
+</ul>
+<hr>
+<h2 id="十一-truenas-scale-备选路线">十一、TrueNAS SCALE（备选路线）</h2>
+<p>选型条件见第三节（内存 ≥8GB、数据盘全走 SATA、确实需要 ZFS 校验或块级复制），这里不重复，直接讲落地。</p>
+<h3 id="11-1-硬件门槛">11.1 硬件门槛</h3>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>最低建议</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CPU</td>
+<td>64 位 x86，双核</td>
+<td>老笔记本基本满足</td>
+</tr>
+<tr>
+<td>内存</td>
+<td><strong>8GB 起</strong></td>
+<td>ZFS 用内存做 ARC 缓存，4GB 会很憋屈</td>
+</tr>
+<tr>
+<td>系统盘（Boot）</td>
+<td>≥16GB，内置硬盘或小 SSD</td>
+<td><strong>不要 U 盘常驻</strong>（频繁写入易坏）</td>
+</tr>
+<tr>
+<td>数据盘</td>
+<td>机械硬盘若干</td>
+<td>优先 SATA</td>
+</tr>
+<tr>
+<td>网络</td>
+<td>千兆网口</td>
+<td>Wi-Fi 不适合做 NAS</td>
+</tr>
+</tbody>
+</table>
+<h3 id="11-2-安装">11.2 安装</h3>
+<blockquote>
+<p>装之前先按 4.2 完成 <strong>BIOS 资质检查与设置</strong>。这一步与装哪个系统无关，但漏了后面全白做。</p>
+</blockquote>
+<ol>
+<li>官网下载 TrueNAS SCALE ISO，用 Rufus / balenaEtcher 烧录 U 盘；</li>
+<li>从 U 盘启动，安装时<strong>仔细选 Boot 设备</strong>（别选到要装数据的机械盘）；</li>
+<li>安装后设置管理员账号密码（新版默认创建 <code>truenas_admin</code>，不再用 root），记下内网 IP；</li>
+<li>拔 U 盘重启，之后全程浏览器访问管理，本体不再需要屏幕。</li>
+</ol>
+<h3 id="11-3-合盖与免睡眠">11.3 合盖与免睡眠</h3>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target</span><br><span class="line">sudo nano /etc/systemd/logind.conf     <span class="comment"># HandleLidSwitch=ignore / HandleLidSwitchExternalPower=ignore</span></span><br><span class="line">sudo systemctl restart systemd-logind  <span class="comment"># 或直接重启</span></span><br></pre></td></tr></table></figure>
+<p>⚠️ TrueNAS 系统升级会重置 <code>logind.conf</code> 这类修改，升级后重做一遍（mask 一般会保留）。</p>
+<h3 id="11-4-存储池与数据集">11.4 存储池与数据集</h3>
+<ol>
+<li>Storage → Create Pool：
+<ul>
+<li>2 块盘 → <strong>Mirror</strong>（坏一块不丢数据）；</li>
+<li>3~4 块盘 → <strong>RAIDZ1</strong>；</li>
+<li>盘大小不一或只有 1 块 → 只能 Stripe（无冗余），务必靠备份；</li>
+<li>USB 外接盘理论上可入池，但<strong>掉线会触发池降级</strong>，不建议。</li>
+</ul>
+</li>
+<li>池内建数据集分类：<code>photos</code>、<code>docs</code>、<code>media</code>、<code>backup</code>，分别设压缩、配额、快照策略；</li>
+<li>Shares → SMB，Windows 直接映射网络驱动器。</li>
+</ol>
+<h3 id="11-5-用户-权限与-2fa">11.5 用户、权限与 2FA</h3>
+<ol>
+<li>Credentials → Users：为家人分别建用户，设强密码，指定数据集权限；</li>
+<li>Account Settings → 2FA，支持 TOTP（微软验证器 / Google Authenticator）；</li>
+<li>Web 管理界面只允许局域网访问（默认即是，别在防火墙放行到 WAN）。</li>
+</ol>
+<h3 id="11-6-快照与备份">11.6 快照与备份</h3>
+<ol>
+<li><strong>Periodic Snapshot Tasks</strong>：对 <code>photos</code>、<code>docs</code> 每小时/每天快照，保留 7 天/30 天。误删可从数据集的 <code>.zfs/snapshot</code> 隐藏目录（或 SMB 的「以前的版本」）找回；</li>
+<li><strong>Replication Tasks</strong>：把重要数据集定期复制到冷备盘；</li>
+<li><strong>Cloud Sync Tasks</strong>：可选，把核心数据加密后同步到云端（OSS / COS / B2）。</li>
+</ol>
+<h3 id="11-7-远程访问与文件操作">11.7 远程访问与文件操作</h3>
+<ul>
+<li>Tailscale：应用目录直接装官方 App，手机/电脑同装；</li>
+<li>Cloudflare Tunnel：适合网页轻度访问；</li>
+<li>原则同前：<strong>不开端口映射，管理面板不暴露公网</strong>；</li>
+<li>文件操作：Web 界面自带文件浏览器；可在 Apps 里加装 Filebrowser 获得网盘体验；手机用支持 SMB/WebDAV 的 App 经 Tailscale 连接。</li>
+</ul>
+<h3 id="11-8-硬盘健康">11.8 硬盘健康</h3>
+<p>Data Protection → S.M.A.R.T. Tests：每周短期测试 + 每月长期测试，告警走 Alerts（邮件 / webhook）。</p>
+<hr>
+<h2 id="十二-各方案收费一览-2026-12-复核">十二、各方案收费一览（2026-12 复核）</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>费用</th>
+<th>说明</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>飞牛 fnOS</strong></td>
+<td>个人永久免费</td>
+<td>商业用途需授权</td>
+<td><a target="_blank" rel="noopener" href="https://www.fnnas.com">fnnas.com</a></td>
+</tr>
+<tr>
+<td>fn Connect</td>
+<td>免费基础版限速</td>
+<td>高带宽需付费，官方宣传约 40Mbps</td>
+<td><a target="_blank" rel="noopener" href="https://www.fnnas.com">fnnas.com</a></td>
+</tr>
+<tr>
+<td><strong>TrueNAS SCALE</strong></td>
+<td>完全免费开源</td>
+<td>含 ZFS、快照、复制；企业支持另售</td>
+<td><a target="_blank" rel="noopener" href="https://www.truenas.com/download-truenas-scale/">truenas.com</a></td>
+</tr>
+<tr>
+<td><strong>OpenMediaVault</strong></td>
+<td>完全免费开源</td>
+<td>插件亦免费</td>
+<td><a target="_blank" rel="noopener" href="https://www.openmediavault.org">openmediavault.org</a></td>
+</tr>
+<tr>
+<td><strong>Tailscale</strong></td>
+<td>Personal 免费</td>
+<td>最多 <strong>6 个用户</strong>、用户设备数不限、50 个 tagged 资源，含 Subnet Router / MagicDNS / Taildrop；超出后 Standard $8/人/月、Premium $18/人/月</td>
+<td><a target="_blank" rel="noopener" href="https://tailscale.com/pricing">tailscale.com/pricing</a></td>
+</tr>
+<tr>
+<td>Headscale</td>
+<td>免费</td>
+<td>自建控制服务器，无 6 人上限，但要自己维护</td>
+<td>—</td>
+</tr>
+<tr>
+<td>frp</td>
+<td>软件免费</td>
+<td>需自备公网 IP 的 VPS，约 ¥30~60/月</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Cloudflare Tunnel</td>
+<td>免费</td>
+<td>只需域名，约 ¥10~60/年；国内速度一般</td>
+<td><a target="_blank" rel="noopener" href="https://www.cloudflare.com/products/tunnel/">cloudflare.com</a></td>
+</tr>
+<tr>
+<td>IPv6 + DDNS</td>
+<td>基本免费</td>
+<td>运营商 IPv6 免费；域名 ¥10~60/年</td>
+<td>—</td>
+</tr>
+<tr>
+<td>云备份（可选）</td>
+<td>按量付费</td>
+<td><strong>存储 + 流量两项计费</strong>，见下方说明</td>
+<td><a target="_blank" rel="noopener" href="https://www.aliyun.com/price/product#/oss/detail">阿里云 OSS 价格</a>、<a target="_blank" rel="noopener" href="https://www.backblaze.com/cloud-storage/pricing">B2 价格</a></td>
+</tr>
+<tr>
+<td>冷备盘</td>
+<td>一次性硬件</td>
+<td>容量 ≥ 数据总量 + 20%</td>
+<td>—</td>
+</tr>
+<tr>
+<td>UPS（可选）</td>
+<td>¥200~400 一次性</td>
+<td>带 USB 通信的入门款；fnOS v0.8.27+ <strong>原生支持，无需 NUT</strong>（见 2.5）</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>复核规则</strong>：本表于 <strong>2026-12-01</strong> 整表复核。价格与免费额度会变，建议每 6 个月重核一次，重点看三项——Tailscale 的免费用户数与单价、云存储的下行流量单价、fnOS 是否新增收费项。某一项变动时，改对应行即可，并在该行「说明」列末尾注明 <code>（复核 YYYY-MM）</code>，不必整表重标日期。</p>
+</blockquote>
+<blockquote>
+<p>⚠️ 用 Gmail 等公共邮箱注册 Tailscale 会归入免费 Personal；用自有域名邮箱注册可能进 Enterprise 试用，注意别到期自动扣费。</p>
+</blockquote>
+<h3 id="12-1-云备份的真实成本">12.1 云备份的真实成本</h3>
+<p>只算存储是算不全的，云存储是<strong>双向计费</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>计费项</th>
+<th>量级</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>存储</td>
+<td>约 ¥0.12/GB·月</td>
+<td>标准存储，各地域略有差异</td>
+</tr>
+<tr>
+<td><strong>外网下行流量</strong></td>
+<td><strong>约 ¥0.5/GB</strong></td>
+<td><strong>恢复数据时要付，1TB ≈ ¥500</strong>。各厂商、各地域单价有差异（腾讯 COS 通常略低于 OSS），以官网价格页为准</td>
+</tr>
+<tr>
+<td>请求费用</td>
+<td>按次计，通常可忽略</td>
+<td>同步任务频率别设太高</td>
+</tr>
+</tbody>
+</table>
+<p>所以「1TB 照片约 ¥100/月」只是<strong>存储侧</strong>，真要整个恢复一次，流量费是另一笔数百元。Backblaze B2 约 $6/TB·月，下载有免费额度（约为存储量的 3 倍/月），大流量恢复场景反而更划算。</p>
+<p><strong>务实建议</strong>：只把照片、文档这类不可再生数据同步上云，视频和可重新下载的内容不备份。这样 100GB 量级的核心数据，存储 + 偶尔恢复，一年也就一两百块。</p>
+<hr>
+<h2 id="十三-成本结论">十三、成本结论</h2>
+<ul>
+<li><strong>0 元方案</strong>：fnOS + Tailscale Personal + 冷备盘（一次性硬件钱）。覆盖<strong>核心功能</strong>：本地存储、内网/外网访问、文件操作、快照防误删。<strong>不包括</strong>异地容灾，也不包括停电保护——这两项是 3-2-1 里的「1」和「供电」，需要额外投入。</li>
+<li><strong>限速只影响兜底</strong>：fn Connect 免费版限速只影响「中转兜底」场景，主力走 Tailscale 打洞不受影响。</li>
+<li><strong>TrueNAS 路线同样 0 元</strong>，代价是配置门槛和内存要求。</li>
+<li><strong>真正值得投入的只有四处</strong>，按投入产出比排序：
+<ol>
+<li><strong>一块容量足够的冷备盘</strong>（数据安全的底线，最不该省）；</li>
+<li><strong>买盘时确认 CMR</strong>——这条不增加支出，它管的是「别把钱花在错型号上」。省下的那点差价，会在一块盘坏掉、重建跑了三天失败时加倍还回去；</li>
+<li><strong>入门 UPS</strong>（停电不硬断电，¥200~400，fnOS 原生就能联动）；</li>
+<li><strong>可选的云备份</strong>（异地那一份，只备不可再生数据）。</li>
+</ol>
+</li>
+</ul>
+ 
+      <!-- reward -->
+      
+    </div>
+    
+
+    <!-- copyright -->
+    
+    <div class="declare">
+      <ul class="post-copyright">
+        <li>
+          <i class="ri-copyright-line"></i>
+          <strong>版权声明： </strong>
+          
+          本博客所有文章除特别声明外，著作权归作者所有。转载请注明出处！
+          
+        </li>
+      </ul>
+    </div>
+    
+    <footer class="article-footer">
+       
+<div class="share-btn">
+      <span class="share-sns share-outer">
+        <i class="ri-share-forward-line"></i>
+        分享
+      </span>
+      <div class="share-wrap">
+        <i class="arrow"></i>
+        <div class="share-icons">
+          
+          <a class="weibo share-sns" href="javascript:;" data-type="weibo">
+            <i class="ri-weibo-fill"></i>
+          </a>
+          <a class="weixin share-sns wxFab" href="javascript:;" data-type="weixin">
+            <i class="ri-wechat-fill"></i>
+          </a>
+          <a class="qq share-sns" href="javascript:;" data-type="qq">
+            <i class="ri-qq-fill"></i>
+          </a>
+          <a class="douban share-sns" href="javascript:;" data-type="douban">
+            <i class="ri-douban-line"></i>
+          </a>
+          <!-- <a class="qzone share-sns" href="javascript:;" data-type="qzone">
+            <i class="icon icon-qzone"></i>
+          </a> -->
+          
+          <a class="facebook share-sns" href="javascript:;" data-type="facebook">
+            <i class="ri-facebook-circle-fill"></i>
+          </a>
+          <a class="twitter share-sns" href="javascript:;" data-type="twitter">
+            <i class="ri-twitter-fill"></i>
+          </a>
+          <a class="google share-sns" href="javascript:;" data-type="google">
+            <i class="ri-google-fill"></i>
+          </a>
+        </div>
+      </div>
+</div>
+
+<div class="wx-share-modal">
+    <a class="modal-close" href="javascript:;"><i class="ri-close-circle-line"></i></a>
+    <p>扫一扫，分享到微信</p>
+    <div class="wx-qrcode">
+      <img src="//api.qrserver.com/v1/create-qr-code/?size=150x150&data=http://example.com/blog/b3d7a1e9.html" alt="微信分享二维码">
+    </div>
+</div>
+
+<div id="share-mask"></div>  
+  <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/NAS/" rel="tag">NAS</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Tailscale/" rel="tag">Tailscale</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/TrueNAS/" rel="tag">TrueNAS</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/fnOS/" rel="tag">fnOS</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E9%A3%9E%E7%89%9B/" rel="tag">飞牛</a></li></ul>
+
+    </footer>
+  </div>
+
+   
+  <nav class="article-nav">
+    
+    
+      <a href="/blog/1a7d7802.html" class="article-nav-link">
+        <strong class="article-nav-caption">下一篇</strong>
+        <div class="article-nav-title">LibreOffice 转 PDF「一次成功一次失败」：一次连环事故的完整复盘</div>
+      </a>
+    
+  </nav>
+
+  
+   
+  
+   
+    <script src="https://cdn.staticfile.org/twikoo/1.4.18/twikoo.all.min.js"></script>
+    <div id="twikoo" class="twikoo"></div>
+    <script>
+        twikoo.init({
+            envId: ""
+        })
+    </script>
+ 
+</article>
+
+</section>
+      <footer class="footer">
+  <div class="outer">
+    <ul>
+      <li>
+        Copyrights &copy;
+        2022-2026
+        <i class="ri-heart-fill heart_icon"></i> Liangxj
+      </li>
+    </ul>
+    <ul>
+      <li>
+        
+      </li>
+    </ul>
+    <ul>
+      <li>
+        
+        
+        <span>
+  <span><i class="ri-user-3-fill"></i>访问人数:<span id="busuanzi_value_site_uv"></span></span>
+  <span class="division">|</span>
+  <span><i class="ri-eye-fill"></i>浏览次数:<span id="busuanzi_value_page_pv"></span></span>
+</span>
+        
+      </li>
+    </ul>
+    <ul>
+      
+    </ul>
+    <ul>
+      
+    </ul>
+    <ul>
+      <li>
+        <!-- cnzz统计 -->
+        
+        <script type="text/javascript" src='https://s9.cnzz.com/z_stat.php?id=1278069914&amp;web_id=1278069914'></script>
+        
+      </li>
+    </ul>
+  </div>
+</footer>    
+    </main>
+    <div class="float_btns">
+      <div class="totop" id="totop">
+  <i class="ri-arrow-up-line"></i>
+</div>
+
+<div class="todark" id="todark">
+  <i class="ri-moon-line"></i>
+</div>
+
+    </div>
+    <aside class="sidebar on">
+      <button class="navbar-toggle"></button>
+<nav class="navbar">
+  
+  <div class="logo">
+    <a href="/"><img src="/images/lxj-side.svg" alt="Liangxj"></a>
+  </div>
+  
+  <ul class="nav nav-main">
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/">主页</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/archives">归档</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/categories">分类</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/tags">标签</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/globe/">地球</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/games/">游戏</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/categories/%E7%94%9F%E6%B4%BB/">生活</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/categories/%E7%BC%96%E7%A8%8B/">编程</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/friends">友链</a>
+    </li>
+    
+    <li class="nav-item">
+      <a class="nav-item-link" href="/blog/f0b34752.html">关于我</a>
+    </li>
+    
+  </ul>
+</nav>
+<nav class="navbar navbar-bottom">
+  <ul class="nav">
+    <li class="nav-item">
+      
+      <a class="nav-item-link nav-item-search"  title="搜索">
+        <i class="ri-search-line"></i>
+      </a>
+      
+      
+    </li>
+  </ul>
+</nav>
+<div class="search-form-wrap">
+  <div class="local-search local-search-plugin">
+  <input type="search" id="local-search-input" class="local-search-input" placeholder="Search...">
+  <div id="local-search-result" class="local-search-result"></div>
+</div>
+</div>
+    </aside>
+    <div id="mask"></div>
+
+<!-- #reward -->
+<div id="reward">
+  <span class="close"><i class="ri-close-line"></i></span>
+  <p class="reward-p"><i class="ri-cup-line"></i></p>
+  <div class="reward-box">
+    
+    
+  </div>
+</div>
+    
+<script src="/js/jquery-3.6.0.min.js"></script>
+ 
+<script src="/js/lazyload.min.js"></script>
+
+<!-- Tocbot -->
+ 
+<script src="/js/tocbot.min.js"></script>
+
+<script>
+  tocbot.init({
+    tocSelector: ".tocbot",
+    contentSelector: ".article-entry",
+    headingSelector: "h1, h2, h3, h4, h5, h6",
+    hasInnerContainers: true,
+    scrollSmooth: true,
+    scrollContainer: "main",
+    positionFixedSelector: ".tocbot",
+    positionFixedClass: "is-position-fixed",
+    fixedSidebarOffset: "auto",
+  });
+</script>
+<script src="/js/toc-enhance.js?v=202611206"></script>
+
+<script src="https://cdn.staticfile.org/jquery-modal/0.9.2/jquery.modal.min.js"></script>
+<link
+  rel="stylesheet"
+  href="https://cdn.staticfile.org/jquery-modal/0.9.2/jquery.modal.min.css"
+/>
+<script src="https://cdn.staticfile.org/justifiedGallery/3.8.1/js/jquery.justifiedGallery.min.js"></script>
+
+<script src="/dist/main.js"></script>
+
+<script src="/js/float-btns-fix.js?v=202611206"></script>
+<script src="/js/nav-toggle-fix.js?v=202611206"></script>
+<!-- ImageViewer -->
+ <!-- Root element of PhotoSwipe. Must have class pswp. -->
+<div class="pswp" tabindex="-1" role="dialog" aria-hidden="true">
+
+    <!-- Background of PhotoSwipe. 
+         It's a separate element as animating opacity is faster than rgba(). -->
+    <div class="pswp__bg"></div>
+
+    <!-- Slides wrapper with overflow:hidden. -->
+    <div class="pswp__scroll-wrap">
+
+        <!-- Container that holds slides. 
+            PhotoSwipe keeps only 3 of them in the DOM to save memory.
+            Don't modify these 3 pswp__item elements, data is added later on. -->
+        <div class="pswp__container">
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+            <div class="pswp__item"></div>
+        </div>
+
+        <!-- Default (PhotoSwipeUI_Default) interface on top of sliding area. Can be changed. -->
+        <div class="pswp__ui pswp__ui--hidden">
+
+            <div class="pswp__top-bar">
+
+                <!--  Controls are self-explanatory. Order can be changed. -->
+
+                <div class="pswp__counter"></div>
+
+                <button class="pswp__button pswp__button--close" title="Close (Esc)"></button>
+
+                <button class="pswp__button pswp__button--share" style="display:none" title="Share"></button>
+
+                <button class="pswp__button pswp__button--fs" title="Toggle fullscreen"></button>
+
+                <button class="pswp__button pswp__button--zoom" title="Zoom in/out"></button>
+
+                <!-- Preloader demo http://codepen.io/dimsemenov/pen/yyBWoR -->
+                <!-- element will get class pswp__preloader--active when preloader is running -->
+                <div class="pswp__preloader">
+                    <div class="pswp__preloader__icn">
+                        <div class="pswp__preloader__cut">
+                            <div class="pswp__preloader__donut"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pswp__share-modal pswp__share-modal--hidden pswp__single-tap">
+                <div class="pswp__share-tooltip"></div>
+            </div>
+
+            <button class="pswp__button pswp__button--arrow--left" title="Previous (arrow left)">
+            </button>
+
+            <button class="pswp__button pswp__button--arrow--right" title="Next (arrow right)">
+            </button>
+
+            <div class="pswp__caption">
+                <div class="pswp__caption__center"></div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+<link rel="stylesheet" href="https://cdn.staticfile.org/photoswipe/4.1.3/photoswipe.min.css">
+<link rel="stylesheet" href="https://cdn.staticfile.org/photoswipe/4.1.3/default-skin/default-skin.min.css">
+<script src="https://cdn.staticfile.org/photoswipe/4.1.3/photoswipe.min.js"></script>
+<script src="https://cdn.staticfile.org/photoswipe/4.1.3/photoswipe-ui-default.min.js"></script>
+
+<script>
+    function viewer_init() {
+        let pswpElement = document.querySelectorAll('.pswp')[0];
+        let $imgArr = document.querySelectorAll(('.article-entry img:not(.reward-img)'))
+
+        $imgArr.forEach(($em, i) => {
+            $em.onclick = () => {
+                // slider展开状态
+                // todo: 这样不好，后面改成状态
+                if (document.querySelector('.left-col.show')) return
+                let items = []
+                $imgArr.forEach(($em2, i2) => {
+                    let img = $em2.getAttribute('data-idx', i2)
+                    let src = $em2.getAttribute('data-target') || $em2.getAttribute('src')
+                    let title = $em2.getAttribute('alt')
+                    // 获得原图尺寸
+                    const image = new Image()
+                    image.src = src
+                    items.push({
+                        src: src,
+                        w: image.width || $em2.width,
+                        h: image.height || $em2.height,
+                        title: title
+                    })
+                })
+                var gallery = new PhotoSwipe(pswpElement, PhotoSwipeUI_Default, items, {
+                    index: parseInt(i)
+                });
+                gallery.init()
+            }
+        })
+    }
+    viewer_init()
+</script> 
+<!-- MathJax -->
+ <script type="text/x-mathjax-config">
+  MathJax.Hub.Config({
+      tex2jax: {
+          inlineMath: [ ['$','$'], ["\\(","\\)"]  ],
+          processEscapes: true,
+          skipTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+      }
+  });
+
+  MathJax.Hub.Queue(function() {
+      var all = MathJax.Hub.getAllJax(), i;
+      for(i=0; i < all.length; i += 1) {
+          all[i].SourceElement().parentNode.className += ' has-jax';
+      }
+  });
+</script>
+
+<script src="https://cdn.staticfile.org/mathjax/2.7.7/MathJax.js"></script>
+<script src="https://cdn.staticfile.org/mathjax/2.7.7/config/TeX-AMS-MML_HTMLorMML-full.js"></script>
+<script>
+  var ayerConfig = {
+    mathjax: true,
+  };
+</script>
+
+<!-- Katex -->
+
+<!-- busuanzi  -->
+ 
+<script src="/js/busuanzi-2.3.pure.min.js"></script>
+ 
+<!-- ClickLove -->
+
+<!-- ClickBoom1 -->
+
+<!-- ClickBoom2 -->
+
+<!-- CodeCopy -->
+ 
+<link rel="stylesheet" href="/css/clipboard.css">
+ <script src="https://cdn.staticfile.org/clipboard.js/2.0.10/clipboard.min.js"></script>
+<script>
+  function wait(callback, seconds) {
+    var timelag = null;
+    timelag = window.setTimeout(callback, seconds);
+  }
+  !function (e, t, a) {
+    var initCopyCode = function(){
+      var copyHtml = '';
+      copyHtml += '<button class="btn-copy" data-clipboard-snippet="">';
+      copyHtml += '<i class="ri-file-copy-2-line"></i><span>COPY</span>';
+      copyHtml += '</button>';
+      $(".highlight .code pre").before(copyHtml);
+      $(".article pre code").before(copyHtml);
+      var clipboard = new ClipboardJS('.btn-copy', {
+        target: function(trigger) {
+          return trigger.nextElementSibling;
+        }
+      });
+      clipboard.on('success', function(e) {
+        let $btn = $(e.trigger);
+        $btn.addClass('copied');
+        let $icon = $($btn.find('i'));
+        $icon.removeClass('ri-file-copy-2-line');
+        $icon.addClass('ri-checkbox-circle-line');
+        let $span = $($btn.find('span'));
+        $span[0].innerText = 'COPIED';
+        
+        wait(function () { // 等待两秒钟后恢复
+          $icon.removeClass('ri-checkbox-circle-line');
+          $icon.addClass('ri-file-copy-2-line');
+          $span[0].innerText = 'COPY';
+        }, 2000);
+      });
+      clipboard.on('error', function(e) {
+        e.clearSelection();
+        let $btn = $(e.trigger);
+        $btn.addClass('copy-failed');
+        let $icon = $($btn.find('i'));
+        $icon.removeClass('ri-file-copy-2-line');
+        $icon.addClass('ri-time-line');
+        let $span = $($btn.find('span'));
+        $span[0].innerText = 'COPY FAILED';
+        
+        wait(function () { // 等待两秒钟后恢复
+          $icon.removeClass('ri-time-line');
+          $icon.addClass('ri-file-copy-2-line');
+          $span[0].innerText = 'COPY';
+        }, 2000);
+      });
+    }
+    initCopyCode();
+  }(window, document);
+</script>
+ 
+<!-- CanvasBackground -->
+
+<script>
+  if (window.mermaid) {
+    mermaid.initialize({ theme: "forest" });
+  }
+</script>
+
+
+
+
+
+
+
+    
+    
+
+  </div>
+</body>
+
+</html>
