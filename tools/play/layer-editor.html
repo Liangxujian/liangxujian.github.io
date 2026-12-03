@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>简易图层编辑器</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; height:100dvh; display:flex; font-family: -apple-system, "Microsoft YaHei", "Segoe UI", sans-serif; font-size:13px; background:#f4f5f7; color:#222; overflow:hidden; }
+  #stage { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:24px; background:#2b2e33; position:relative; }
+  #view { background:#fff; box-shadow:0 2px 16px rgba(0,0,0,.35); cursor:grab; touch-action:none; }
+  #stage.dragover::after { content:"松开以载入图片（先作底图 B，再作叠加图 A）"; position:absolute; inset:12px; border:2px dashed #7aa7ff; border-radius:12px; display:flex; align-items:center; justify-content:center; color:#dbe7ff; font-size:15px; background:rgba(20,30,50,.65); pointer-events:none; }
+  #panel { width:302px; flex:none; background:#fff; border-left:1px solid #e2e4e8; padding:16px; overflow-y:auto; }
+  h1 { font-size:16px; margin:0 0 4px; font-weight:600; }
+  .sub { color:#777; font-size:12px; margin:0 0 14px; line-height:1.55; }
+  .sec { border-top:1px solid #eceef1; padding-top:12px; margin-top:14px; }
+  .sec:first-of-type { border-top:none; margin-top:0; padding-top:0; }
+  .sec h2 { font-size:12px; color:#8a8f99; font-weight:600; margin:0 0 8px; letter-spacing:.5px; }
+  .row { display:flex; gap:6px; margin-bottom:6px; }
+  button { font:inherit; font-size:12px; padding:6px 10px; border:1px solid #d8dce2; background:#fff; border-radius:6px; cursor:pointer; color:#333; }
+  button:hover { background:#f0f3f8; border-color:#b9c4d4; }
+  button.on { background:#2f6fd0; border-color:#2f6fd0; color:#fff; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.wide { flex:1; }
+  .tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .tools button { padding:9px 2px; }
+  .slider { margin-bottom:10px; }
+  .slider label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:3px; color:#555; }
+  .slider label b { font-weight:600; color:#2f6fd0; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; margin:0; accent-color:#2f6fd0; }
+  .keys { font-size:11.5px; line-height:1.9; color:#666; }
+  .keys kbd { display:inline-block; min-width:18px; text-align:center; padding:0 4px; border:1px solid #d5d9e0; border-bottom-width:2px; border-radius:4px; background:#fafbfc; font-family:inherit; font-size:11px; color:#333; }
+  #status { margin-top:10px; padding:8px 10px; background:#f6f8fb; border-radius:6px; font-size:11.5px; color:#555; line-height:1.6; font-variant-numeric:tabular-nums; white-space:pre-line; }
+  .hint { font-size:11px; color:#999; line-height:1.55; margin-top:6px; }
+  #touchbar { display:none; flex:none; flex-direction:column; gap:6px; padding:8px 10px; background:#fff; border-top:1px solid #e2e4e8; }
+  .trow { display:grid; gap:5px; }
+  .trow8 { grid-template-columns:repeat(8, minmax(0,1fr)); }
+  .trow7 { grid-template-columns:repeat(7, minmax(0,1fr)); }
+  .trow button { width:100%; min-width:0; min-height:42px; padding:4px 1px; font-size:12px; border-radius:8px; touch-action:manipulation; white-space:nowrap; overflow:hidden; }
+  .trow button:active, .trow button.pressed { background:#2f6fd0; color:#fff; border-color:#2f6fd0; }
+  #drawerToggle { display:none; width:100%; min-height:40px; }
+  @media (max-width: 760px){
+    body { flex-direction:column; }
+    #stage { flex:1; min-height:0; padding:8px; touch-action:none; }
+    #view { touch-action:none; }
+    #panel { width:100%; flex:none; max-height:40dvh; border-left:none; border-top:1px solid #e2e4e8; padding:12px; }
+    h1 { font-size:15px; margin-bottom:2px; }
+    .sub { display:none; }
+    .sec { margin-top:10px; padding-top:9px; }
+    .sec h2 { margin-bottom:6px; }
+    .tools button { min-height:44px; font-size:13px; }
+    .row button { min-height:40px; }
+    .sec-keys { display:none; }
+    .keys { display:none; }
+    #touchbar { display:flex; }
+    #drawerToggle { display:block; }
+    .params-body { display:none; }
+    .sec-params.open .params-body { display:block; }
+    .slider { margin-bottom:12px; }
+    input[type=range] { height:28px; }
+    #status { font-size:11px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="view" width="800" height="600"></canvas>
+</div>
+
+<div id="touchbar">
+  <div class="trow trow8">
+    <button data-act="left" data-repeat="1">←</button>
+    <button data-act="up" data-repeat="1">↑</button>
+    <button data-act="down" data-repeat="1">↓</button>
+    <button data-act="right" data-repeat="1">→</button>
+    <button data-act="rotm" data-repeat="1">转−</button>
+    <button data-act="rotp" data-repeat="1">转+</button>
+    <button data-act="scm" data-repeat="1">缩−</button>
+    <button data-act="scp" data-repeat="1">放+</button>
+  </div>
+  <div class="trow trow7">
+    <button data-act="toolmove">变换</button>
+    <button data-act="toolerase">橡皮</button>
+    <button data-act="brushm" data-repeat="1">笔−</button>
+    <button data-act="brushp" data-repeat="1">笔+</button>
+    <button data-act="undo">撤销</button>
+    <button data-act="redo">重做</button>
+    <button data-act="export">导出</button>
+  </div>
+</div>
+
+<div id="panel">
+  <h1>简易图层编辑器</h1>
+  <p class="sub">B 作底图，A 叠在上面。所有调整只作用于 A 层，擦掉 A 就露出 B。</p>
+
+  <div class="sec">
+    <h2>1 · 载入图片</h2>
+    <div class="row">
+      <button id="btnB" class="wide">选择底图 B</button>
+      <button id="btnA" class="wide">选择叠加图 A</button>
+    </div>
+    <div class="row">
+      <button id="btnDemo" class="wide">没有图片？一键生成测试图</button>
+    </div>
+    <div id="fileInfo" class="hint"></div>
+    <input type="file" id="fileB" accept="image/*" hidden>
+    <input type="file" id="fileA" accept="image/*" hidden>
+  </div>
+
+  <div class="sec">
+    <h2>2 · 工具</h2>
+    <div class="tools" id="tools">
+      <button data-tool="transform" class="on">移动·缩放·旋转</button>
+      <button data-tool="erase">橡皮擦</button>
+    </div>
+    <div class="hint" id="toolHint"></div>
+  </div>
+
+  <div class="sec sec-params" id="secParams">
+    <h2>3 · 参数</h2>
+    <button id="drawerToggle">展开参数 ▾</button>
+    <div class="params-body">
+      <div class="slider">
+        <label>透明度 <b id="vOpacity">100%</b></label>
+        <input type="range" id="sOpacity" min="0" max="100" value="100">
+      </div>
+      <div class="slider">
+        <label>旋转角度 <b id="vAngle">0°</b></label>
+        <input type="range" id="sAngle" min="-180" max="180" value="0">
+      </div>
+      <div class="slider">
+        <label>缩放（等比） <b id="vZoom">100% × 100%</b></label>
+        <input type="range" id="sZoom" min="10" max="400" value="100">
+      </div>
+      <div class="slider">
+        <label>橡皮擦大小 <b id="vBrush">40 px</b></label>
+        <input type="range" id="sBrush" min="2" max="200" value="40">
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h2>4 · 操作</h2>
+    <div class="row">
+      <button id="btnUndo" class="wide">撤销 Ctrl+Z</button>
+      <button id="btnRedo" class="wide">重做 Ctrl+Y</button>
+    </div>
+    <div class="row">
+      <button id="btnReset" class="wide">重置 A 层</button>
+      <button id="btnExport" class="wide">导出 PNG</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <div class="sec sec-keys">
+    <h2>快捷键</h2>
+    <div class="keys">
+      <div><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 移动 1 px，<kbd>Shift</kbd> 加按为 10 px</div>
+      <div><kbd>Q</kbd><kbd>E</kbd> 旋转 ∓1°，<kbd>Shift</kbd> 加按为 15°</div>
+      <div><kbd>+</kbd><kbd>-</kbd> 等比缩放 ±2%，变换工具下滚轮同效</div>
+      <div><kbd>,</kbd><kbd>.</kbd> 透明度 ∓5%（英文输入状态）</div>
+      <div><kbd>[</kbd><kbd>]</kbd> 橡皮擦大小 ∓4 px，滚轮同效</div>
+      <div><kbd>1</kbd> 变换工具，<kbd>2</kbd> 橡皮擦</div>
+      <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销，<kbd>Ctrl</kbd>+<kbd>Y</kbd> 重做</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const view = $('#view'), ctx = view.getContext('2d');
+const stage = $('#stage');
+const MAX_EDGE = 2048;
+const compact = () => window.matchMedia('(max-width: 760px)').matches;
+
+let W = 800, H = 600;
+let bgImg = null, aImg = null;
+let layer = document.createElement('canvas'), lctx = layer.getContext('2d');
+let aw = 0, ah = 0;
+let strokes = [];
+let brushSize = 40;
+let state = { x:400, y:300, rot:0, sx:1, sy:1, opacity:1, strokeCount:0 };
+let tool = 'transform';
+let history = [], future = [], lastKey = null, lastTime = 0;
+let drag = null, mouse = null, rafPending = false, checkerPattern = null;
+let activePointers = new Map(), gesture = null;
+
+const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+function normalizeAngle(a){ a = a % 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a; }
+
+function initCanvasSize(w,h){
+  const k = Math.min(1, MAX_EDGE / Math.max(w,h));
+  W = Math.max(1, Math.round(w*k));
+  H = Math.max(1, Math.round(h*k));
+  view.width = W; view.height = H;
+  checkerPattern = null;
+  fitDisplay();
+}
+function fitDisplay(){
+  const pad = compact() ? 16 : 48;
+  const maxW = stage.clientWidth - pad, maxH = stage.clientHeight - pad;
+  const k = Math.min(maxW/W, maxH/H, 1);
+  view.style.width  = Math.max(1, Math.round(W*k)) + 'px';
+  view.style.height = Math.max(1, Math.round(H*k)) + 'px';
+}
+window.addEventListener('resize', fitDisplay);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitDisplay);
+
+function makeChecker(c){
+  const t = document.createElement('canvas'); t.width = t.height = 16;
+  const tc = t.getContext('2d');
+  tc.fillStyle = '#ffffff'; tc.fillRect(0,0,16,16);
+  tc.fillStyle = '#e6e8ec'; tc.fillRect(0,0,8,8); tc.fillRect(8,8,8,8);
+  checkerPattern = c.createPattern(t,'repeat');
+}
+function drawChecker(c){
+  if (!checkerPattern) makeChecker(c);
+  c.fillStyle = checkerPattern; c.fillRect(0,0,W,H);
+}
+
+function localToScreenWith(b, lx, ly){
+  const X = (lx - aw/2) * b.sx, Y = (ly - ah/2) * b.sy;
+  const r = b.rot * Math.PI/180, c = Math.cos(r), s = Math.sin(r);
+  return { x: b.x + X*c - Y*s, y: b.y + X*s + Y*c };
+}
+function localToScreen(lx,ly){ return localToScreenWith(state, lx, ly); }
+function toLocalWith(b, p){
+  const dx = p.x - b.x, dy = p.y - b.y;
+  const r = -b.rot * Math.PI/180, c = Math.cos(r), s = Math.sin(r);
+  return { x: (dx*c - dy*s)/b.sx + aw/2, y: (dx*s + dy*c)/b.sy + ah/2 };
+}
+function toLocal(p){ return toLocalWith(state, p); }
+
+function getHandles(){
+  if (!aImg) return null;
+  const c00 = localToScreen(0,0), c10 = localToScreen(aw,0),
+        c11 = localToScreen(aw,ah), c01 = localToScreen(0,ah);
+  const mid = (a,b) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2 });
+  return {
+    corners: [c00, c10, c11, c01],
+    top: mid(c00,c10), right: mid(c10,c11), bottom: mid(c11,c01), left: mid(c01,c00),
+    rot: localToScreen(aw + 34, ah/2)
+  };
+}
+function hitHandle(p){
+  if (!aImg) return null;
+  const Hd = getHandles();
+  const r = compact() ? 22 : 9, rr = compact() ? 26 : 12;
+  if (dist(p, Hd.rot) < rr) return { type:'rotate' };
+  for (let i=0;i<4;i++){
+    if (dist(p, Hd.corners[i]) < r) return { type:'scaleXY', corner:i };
+  }
+  if (dist(p, Hd.right) < r || dist(p, Hd.left) < r) return { type:'scaleX' };
+  if (dist(p, Hd.top) < r || dist(p, Hd.bottom) < r) return { type:'scaleY' };
+  return null;
+}
+function insideA(p){
+  if (!aImg) return false;
+  const lp = toLocal(p);
+  return lp.x >= 0 && lp.x <= aw && lp.y >= 0 && lp.y <= ah;
+}
+
+function drawOverlay(c){
+  if (!aImg) return;
+  const col = tool === 'erase' ? '#e2603f' : '#2f6fd0';
+  const Hd = getHandles();
+  const big = compact() ? 1.7 : 1;
+  const hotRange = compact() ? 22 : 10;
+  c.save();
+  c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash([6,4]);
+  c.beginPath(); c.moveTo(Hd.corners[0].x, Hd.corners[0].y);
+  for (let i=1;i<4;i++) c.lineTo(Hd.corners[i].x, Hd.corners[i].y);
+  c.closePath(); c.stroke();
+  c.setLineDash([]);
+  if (tool !== 'erase'){
+    const hot = h => mouse && dist(mouse, h) < hotRange;
+    c.fillStyle = '#ffffff';
+    for (const h of Hd.corners){
+      const r = (hot(h) ? 6 : 4.5) * big;
+      c.fillRect(h.x-r, h.y-r, r*2, r*2);
+      c.strokeRect(h.x-r, h.y-r, r*2, r*2);
+    }
+    for (const h of [Hd.top, Hd.right, Hd.bottom, Hd.left]){
+      const r = (hot(h) ? 5.5 : 4) * big;
+      c.beginPath(); c.arc(h.x, h.y, r, 0, Math.PI*2); c.fill(); c.stroke();
+    }
+    c.lineWidth = 1;
+    c.beginPath(); c.moveTo(Hd.right.x, Hd.right.y); c.lineTo(Hd.rot.x, Hd.rot.y); c.stroke();
+    const hotR = hot(Hd.rot);
+    const rr = (hotR ? 9 : 7.5) * big;
+    c.lineWidth = 1.5;
+    c.beginPath(); c.arc(Hd.rot.x, Hd.rot.y, rr, 0, Math.PI*2); c.fill(); c.stroke();
+    c.lineWidth = hotR ? 2 : 1.5;
+    c.beginPath(); c.arc(Hd.rot.x, Hd.rot.y, rr*0.5, -2.2, 1.9); c.stroke();
+    const ax = Hd.rot.x + rr*0.5*Math.cos(1.9), ay = Hd.rot.y + rr*0.5*Math.sin(1.9);
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(ax, ay);
+    c.lineTo(ax - 4*big*Math.sin(1.9), ay + 4*big*Math.cos(1.9));
+    c.lineTo(ax + 4*big*Math.cos(1.9), ay + 4*big*Math.sin(1.9));
+    c.closePath(); c.fill();
+    c.lineWidth = 1.5;
+  }
+  c.fillStyle = col;
+  c.beginPath(); c.arc(state.x, state.y, 3, 0, Math.PI*2); c.fill();
+  if (tool === 'erase' && mouse){
+    c.beginPath(); c.arc(mouse.x, mouse.y, Math.max(2, brushSize/2*Math.sqrt(state.sx*state.sy)), 0, Math.PI*2); c.stroke();
+  }
+  c.restore();
+}
+
+function paint(c, forExport){
+  c.clearRect(0,0,W,H);
+  if (!forExport) drawChecker(c);
+  if (bgImg) c.drawImage(bgImg, 0, 0, W, H);
+  if (aImg){
+    c.save();
+    c.globalAlpha = state.opacity;
+    c.translate(state.x, state.y);
+    c.rotate(state.rot * Math.PI/180);
+    c.scale(state.sx, state.sy);
+    c.drawImage(layer, -aw/2, -ah/2);
+    c.restore();
+  }
+  if (!forExport) drawOverlay(c);
+}
+function scheduleRender(){
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; paint(ctx,false); });
+}
+
+function rebuildLayer(){
+  lctx.clearRect(0,0,aw,ah);
+  if (!aImg) return;
+  lctx.drawImage(aImg, 0, 0, aw, ah);
+  lctx.save();
+  lctx.globalCompositeOperation = 'destination-out';
+  lctx.strokeStyle = '#000'; lctx.fillStyle = '#000';
+  lctx.lineCap = 'round'; lctx.lineJoin = 'round';
+  for (let i=0; i<state.strokeCount; i++){
+    const s = strokes[i]; if (!s) continue;
+    lctx.lineWidth = s.size;
+    if (s.pts.length === 1){
+      lctx.beginPath(); lctx.arc(s.pts[0].x, s.pts[0].y, s.size/2, 0, Math.PI*2); lctx.fill();
+    } else {
+      lctx.beginPath(); lctx.moveTo(s.pts[0].x, s.pts[0].y);
+      for (let j=1;j<s.pts.length;j++) lctx.lineTo(s.pts[j].x, s.pts[j].y);
+      lctx.stroke();
+    }
+  }
+  lctx.restore();
+}
+function eraseSegment(p0,p1,size){
+  lctx.save();
+  lctx.globalCompositeOperation = 'destination-out';
+  lctx.strokeStyle = '#000'; lctx.fillStyle = '#000';
+  lctx.lineCap = 'round'; lctx.lineJoin = 'round'; lctx.lineWidth = size;
+  lctx.beginPath(); lctx.moveTo(p0.x,p0.y); lctx.lineTo(p1.x,p1.y); lctx.stroke();
+  lctx.beginPath(); lctx.arc(p0.x,p0.y,size/2,0,Math.PI*2); lctx.fill();
+  lctx.restore();
+}
+
+function updateButtons(){
+  $('#btnUndo').disabled = history.length <= 1;
+  $('#btnRedo').disabled = future.length === 0;
+}
+function resetHistory(){
+  history = [{...state}]; future = []; lastKey = null; lastTime = 0;
+  updateButtons();
+}
+function commit(key){
+  const snap = {...state}, now = Date.now();
+  if (key && key === lastKey && now - lastTime < 600 && history.length > 1){
+    history[history.length-1] = snap;
+  } else {
+    history.push(snap);
+    if (history.length > 51) history.shift();
+  }
+  future.length = 0;
+  lastKey = key; lastTime = now;
+  updateButtons();
+}
+function undo(){
+  if (history.length <= 1) return;
+  future.push(history.pop());
+  state = {...history[history.length-1]};
+  lastKey = null;
+  rebuildLayer(); updateUI(); updateButtons(); scheduleRender();
+}
+function redo(){
+  if (!future.length) return;
+  const s = future.pop();
+  history.push({...s});
+  state = {...s};
+  lastKey = null;
+  rebuildLayer(); updateUI(); updateButtons(); scheduleRender();
+}
+
+function updateUI(){
+  $('#sOpacity').value = Math.round(state.opacity*100);
+  $('#vOpacity').textContent = Math.round(state.opacity*100) + '%';
+  $('#sAngle').value = Math.round(state.rot);
+  $('#vAngle').textContent = Math.round(state.rot) + '°';
+  $('#sZoom').value = clamp(Math.round(Math.sqrt(state.sx*state.sy)*100), 10, 400);
+  $('#vZoom').textContent = Math.round(state.sx*100) + '% × ' + Math.round(state.sy*100) + '%';
+  $('#sBrush').value = brushSize;
+  $('#vBrush').textContent = brushSize + ' px';
+  $('#status').textContent = '位置 ' + Math.round(state.x) + ',' + Math.round(state.y)
+    + ' · 旋转 ' + Math.round(state.rot) + '° · 缩放 ' + Math.round(state.sx*100) + '%×' + Math.round(state.sy*100) + '%'
+    + '\n撤销 ' + (history.length-1) + ' / 重做 ' + future.length + ' · 画布 ' + W + '×' + H;
+  updateButtons();
+}
+function updateFileInfo(){
+  $('#fileInfo').textContent = 'B：' + (bgImg ? bgImg.naturalWidth + '×' + bgImg.naturalHeight : '未载入（透明棋盘格）')
+    + ' ｜ A：' + (aImg ? aw + '×' + ah : '未载入');
+}
+
+function centerA(){
+  state.x = W/2; state.y = H/2; state.rot = 0;
+  const fit = Math.min(1, Math.min(W/aw, H/ah) * 0.9);
+  state.sx = fit; state.sy = fit;
+  state.opacity = 1; state.strokeCount = 0;
+  strokes = [];
+  rebuildLayer(); resetHistory(); updateUI(); scheduleRender();
+}
+function setB(img){
+  bgImg = img;
+  initCanvasSize(img.naturalWidth, img.naturalHeight);
+  if (aImg){ state.x = W/2; state.y = H/2; }
+  resetHistory(); updateUI(); updateFileInfo(); scheduleRender();
+}
+function setA(img){
+  aImg = img;
+  if (!bgImg) initCanvasSize(img.naturalWidth, img.naturalHeight);
+  const k = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+  aw = Math.max(1, Math.round(img.naturalWidth*k));
+  ah = Math.max(1, Math.round(img.naturalHeight*k));
+  layer.width = aw; layer.height = ah;
+  centerA(); updateFileInfo();
+}
+function loadFile(file, which){
+  if (!file || !file.type.startsWith('image/')) { alert('请选择图片文件'); return; }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); which === 'B' ? setB(img) : setA(img); };
+  img.onerror = () => { URL.revokeObjectURL(url); alert('图片读取失败'); };
+  img.src = url;
+}
+
+function setTool(t){
+  tool = t;
+  document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  const hints = {
+    transform: compact()
+      ? '单指拖图片移动；四角方块等比缩放；边中点圆点单向缩放；右侧圆钮旋转；双指可捏合缩放并旋转'
+      : '拖图片本体移动；四角小方块=等比缩放；四边中点圆点=单向缩放；右侧圆钮=绕中心旋转',
+    erase: compact()
+      ? '单指涂抹或点一下擦除；用底部「笔− / 笔+」调大小；双指可捏合缩放'
+      : '在 A 上涂抹或单击一下即可擦除，露出下面的 B；滚轮或 [ ] 调笔刷大小'
+  };
+  $('#toolHint').textContent = hints[t];
+  view.style.cursor = t === 'erase' ? 'crosshair' : 'grab';
+  scheduleRender();
+}
+
+function runAct(a){
+  switch (a){
+    case 'left':  state.x -= 1; commit('move'); break;
+    case 'right': state.x += 1; commit('move'); break;
+    case 'up':    state.y -= 1; commit('move'); break;
+    case 'down':  state.y += 1; commit('move'); break;
+    case 'rotm':  state.rot = normalizeAngle(state.rot - 1); commit('rotate'); break;
+    case 'rotp':  state.rot = normalizeAngle(state.rot + 1); commit('rotate'); break;
+    case 'scm':
+      state.sx = clamp(state.sx / 1.02, 0.02, 20);
+      state.sy = clamp(state.sy / 1.02, 0.02, 20);
+      commit('scale'); break;
+    case 'scp':
+      state.sx = clamp(state.sx * 1.02, 0.02, 20);
+      state.sy = clamp(state.sy * 1.02, 0.02, 20);
+      commit('scale'); break;
+    case 'brushm': brushSize = clamp(brushSize - 4, 2, 200); break;
+    case 'brushp': brushSize = clamp(brushSize + 4, 2, 200); break;
+    case 'toolmove':  setTool('transform'); break;
+    case 'toolerase': setTool('erase'); break;
+    case 'undo': undo(); break;
+    case 'redo': redo(); break;
+    case 'export': $('#btnExport').click(); break;
+  }
+  updateUI(); scheduleRender();
+}
+
+function toCanvas(e){
+  const r = view.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
+}
+function updateCursor(p){
+  if (compact()) return;
+  const h = hitHandle(p);
+  if (h){
+    if (h.type === 'rotate') view.style.cursor = 'grab';
+    else if (h.type === 'scaleXY') view.style.cursor = (h.corner === 0 || h.corner === 2) ? 'nwse-resize' : 'nesw-resize';
+    else view.style.cursor = h.type === 'scaleX' ? 'ew-resize' : 'ns-resize';
+  } else {
+    view.style.cursor = insideA(p) ? 'move' : 'default';
+  }
+}
+
+view.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  try { view.setPointerCapture(e.pointerId); } catch(err){}
+  const p = toCanvas(e); mouse = p;
+  activePointers.set(e.pointerId, p);
+  if (activePointers.size >= 2){
+    if (activePointers.size === 2){
+      if (drag && drag.type === 'erase'){
+        strokes.length = Math.max(0, state.strokeCount - 1);
+        state.strokeCount = strokes.length;
+        rebuildLayer();
+      }
+      drag = null;
+      const pts = [...activePointers.values()];
+      const a = pts[0], b = pts[1];
+      gesture = {
+        base: {...state},
+        startDist: Math.max(1, Math.hypot(a.x-b.x, a.y-b.y)),
+        startAngle: Math.atan2(b.y-a.y, b.x-a.x),
+        center: { x:(a.x+b.x)/2, y:(a.y+b.y)/2 }
+      };
+    }
+    scheduleRender();
+    return;
+  }
+  if (!aImg){ drag = null; scheduleRender(); return; }
+  const base = {...state};
+  if (tool === 'erase'){
+    strokes.length = state.strokeCount;
+    future.length = 0;
+    const lp = toLocal(p);
+    strokes.push({ size: brushSize, pts:[lp] });
+    state.strokeCount = strokes.length;
+    eraseSegment(lp, lp, brushSize);
+    drag = { type:'erase', last:p };
+  } else {
+    const h = hitHandle(p);
+    if (h){
+      drag = { type:h.type, corner:h.corner, base, start:p, last:p,
+        startDist: dist(p, {x:base.x, y:base.y}),
+        startAngle: Math.atan2(p.y-base.y, p.x-base.x),
+        startLocal: toLocalWith(base, p) };
+    } else {
+      drag = { type:'move', base, start:p, last:p };
+    }
+  }
+  view.style.cursor = 'grabbing';
+  scheduleRender();
+});
+
+view.addEventListener('pointermove', e => {
+  const p = toCanvas(e); mouse = p;
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, p);
+  if (gesture && activePointers.size >= 2){
+    const pts = [...activePointers.values()];
+    const a = pts[0], b = pts[1];
+    const d = Math.max(1, Math.hypot(a.x-b.x, a.y-b.y));
+    const ang = Math.atan2(b.y-a.y, b.x-a.x);
+    const g = gesture;
+    const k = d / g.startDist;
+    state.sx = clamp(g.base.sx * k, 0.02, 20);
+    state.sy = clamp(g.base.sy * k, 0.02, 20);
+    state.rot = normalizeAngle(g.base.rot + (ang - g.startAngle) * 180/Math.PI);
+    const c = { x:(a.x+b.x)/2, y:(a.y+b.y)/2 };
+    state.x = g.base.x + (c.x - g.center.x);
+    state.y = g.base.y + (c.y - g.center.y);
+    updateUI(); scheduleRender();
+    return;
+  }
+  if (!drag){
+    if (aImg && tool === 'transform') updateCursor(p);
+    if (tool === 'erase') scheduleRender();
+    return;
+  }
+  const d = drag;
+  if (d.type === 'move'){
+    state.x = d.base.x + (p.x - d.start.x);
+    state.y = d.base.y + (p.y - d.start.y);
+  } else if (d.type === 'rotate'){
+    const a = Math.atan2(p.y - d.base.y, p.x - d.base.x);
+    state.rot = normalizeAngle(d.base.rot + (a - d.startAngle) * 180/Math.PI);
+  } else if (d.type === 'scaleXY'){
+    const k = d.startDist > 1e-6 ? dist(p, {x:d.base.x, y:d.base.y}) / d.startDist : 1;
+    state.sx = clamp(d.base.sx * k, 0.02, 20);
+    state.sy = clamp(d.base.sy * k, 0.02, 20);
+  } else if (d.type === 'scaleX'){
+    const lx = toLocalWith(d.base, p).x;
+    const f = Math.abs(lx - aw/2) / Math.max(1e-6, Math.abs(d.startLocal.x - aw/2));
+    state.sx = clamp(d.base.sx * f, 0.02, 20);
+    state.sy = d.base.sy;
+  } else if (d.type === 'scaleY'){
+    const ly = toLocalWith(d.base, p).y;
+    const f = Math.abs(ly - ah/2) / Math.max(1e-6, Math.abs(d.startLocal.y - ah/2));
+    state.sy = clamp(d.base.sy * f, 0.02, 20);
+    state.sx = d.base.sx;
+  } else if (d.type === 'erase'){
+    const lp = toLocal(p), prev = toLocal(d.last);
+    eraseSegment(prev, lp, brushSize);
+    strokes[state.strokeCount-1].pts.push(lp);
+  }
+  drag.last = p;
+  updateUI(); scheduleRender();
+});
+
+let pointerUp = function(e){
+  activePointers.delete(e.pointerId);
+  if (gesture){
+    if (activePointers.size < 2){
+      gesture = null;
+      commit('gesture');
+      updateUI();
+    }
+    view.style.cursor = tool === 'erase' ? 'crosshair' : 'grab';
+    scheduleRender();
+    return;
+  }
+  if (!drag) return;
+  const t = drag.type;
+  drag = null;
+  view.style.cursor = tool === 'erase' ? 'crosshair' : 'grab';
+  commit(t);
+  updateUI(); scheduleRender();
+};
+view.addEventListener('pointerup', pointerUp);
+view.addEventListener('pointercancel', pointerUp);
+view.addEventListener('pointerleave', () => { if (!drag && !gesture){ mouse = null; scheduleRender(); } });
+view.addEventListener('contextmenu', e => e.preventDefault());
+view.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!aImg) return;
+  if (tool === 'erase'){
+    brushSize = clamp(brushSize + (e.deltaY < 0 ? 4 : -4), 2, 200);
+    updateUI(); scheduleRender();
+  } else {
+    const f = e.deltaY < 0 ? 1.06 : 1/1.06;
+    state.sx = clamp(state.sx * f, 0.02, 20);
+    state.sy = clamp(state.sy * f, 0.02, 20);
+    updateUI(); commit('scale'); scheduleRender();
+  }
+}, {passive:false});
+
+window.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key;
+  if (mod && key.toLowerCase() === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && key.toLowerCase() === 'y'){ e.preventDefault(); redo(); return; }
+  if (inField) return;
+  const toolKeys = ['1','2'];
+  if (!aImg && !toolKeys.includes(key)) return;
+  let handled = true, action = null;
+  switch (key){
+    case 'ArrowLeft':  state.x -= e.shiftKey ? 10 : 1; action = 'move'; break;
+    case 'ArrowRight': state.x += e.shiftKey ? 10 : 1; action = 'move'; break;
+    case 'ArrowUp':    state.y -= e.shiftKey ? 10 : 1; action = 'move'; break;
+    case 'ArrowDown':  state.y += e.shiftKey ? 10 : 1; action = 'move'; break;
+    case 'q': case 'Q': state.rot = normalizeAngle(state.rot - (e.shiftKey ? 15 : 1)); action = 'rotate'; break;
+    case 'e': case 'E': state.rot = normalizeAngle(state.rot + (e.shiftKey ? 15 : 1)); action = 'rotate'; break;
+    case '+': case '=':
+      state.sx = clamp(state.sx * 1.02, 0.02, 20);
+      state.sy = clamp(state.sy * 1.02, 0.02, 20);
+      action = 'scale'; break;
+    case '-': case '_':
+      state.sx = clamp(state.sx / 1.02, 0.02, 20);
+      state.sy = clamp(state.sy / 1.02, 0.02, 20);
+      action = 'scale'; break;
+    case ',': case '<': case '，': state.opacity = clamp(state.opacity - 0.05, 0, 1); action = 'opacity'; break;
+    case '.': case '>': case '。': state.opacity = clamp(state.opacity + 0.05, 0, 1); action = 'opacity'; break;
+    case '[': brushSize = clamp(brushSize - 4, 2, 200); action = 'brush'; break;
+    case ']': brushSize = clamp(brushSize + 4, 2, 200); action = 'brush'; break;
+    case '1': setTool('transform'); break;
+    case '2': setTool('erase'); break;
+    default: handled = false;
+  }
+  if (!handled) return;
+  e.preventDefault();
+  if (action && action !== 'brush') commit(action);
+  updateUI(); scheduleRender();
+});
+
+$('#btnB').onclick = () => $('#fileB').click();
+$('#btnA').onclick = () => $('#fileA').click();
+$('#fileB').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0],'B'); e.target.value = ''; });
+$('#fileA').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0],'A'); e.target.value = ''; });
+$('#tools').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tool]'); if (b) setTool(b.dataset.tool);
+});
+$('#drawerToggle').addEventListener('click', () => {
+  const open = $('#secParams').classList.toggle('open');
+  $('#drawerToggle').textContent = open ? '收起参数 ▴' : '展开参数 ▾';
+});
+const touchbar = $('#touchbar');
+touchbar.addEventListener('pointerdown', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  e.preventDefault();
+  try { b.setPointerCapture(e.pointerId); } catch(err){}
+  b.classList.add('pressed');
+  runAct(b.dataset.act);
+  if (b.dataset.repeat === '1'){
+    b._t1 = setTimeout(() => { b._t2 = setInterval(() => runAct(b.dataset.act), 100); }, 320);
+  }
+});
+function endPress(e){
+  const b = e.target.closest && e.target.closest('button[data-act]');
+  if (!b) return;
+  clearTimeout(b._t1); clearInterval(b._t2);
+  b.classList.remove('pressed');
+}
+touchbar.addEventListener('pointerup', endPress);
+touchbar.addEventListener('pointercancel', endPress);
+touchbar.addEventListener('pointerleave', endPress);
+$('#sOpacity').addEventListener('input', e => { state.opacity = +e.target.value/100; updateUI(); scheduleRender(); });
+$('#sOpacity').addEventListener('change', () => commit('opacity'));
+$('#sAngle').addEventListener('input', e => { state.rot = +e.target.value; updateUI(); scheduleRender(); });
+$('#sAngle').addEventListener('change', () => commit('rotate'));
+$('#sZoom').addEventListener('input', e => {
+  const k = +e.target.value / 100;
+  const eq = Math.sqrt(state.sx * state.sy) || 1;
+  const f = k / eq;
+  state.sx = clamp(state.sx * f, 0.02, 20);
+  state.sy = clamp(state.sy * f, 0.02, 20);
+  updateUI(); scheduleRender();
+});
+$('#sZoom').addEventListener('change', () => commit('scale'));
+$('#sBrush').addEventListener('input', e => { brushSize = +e.target.value; updateUI(); scheduleRender(); });
+$('#btnUndo').onclick = undo;
+$('#btnRedo').onclick = redo;
+$('#btnReset').onclick = () => { if (aImg) centerA(); };
+$('#btnExport').onclick = () => {
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  paint(out.getContext('2d'), true);
+  out.toBlob(blob => {
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = u; a.download = '合成结果.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+  }, 'image/png');
+};
+
+stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('dragover'); });
+stage.addEventListener('dragleave', e => {
+  if (e.relatedTarget && stage.contains(e.relatedTarget)) return;
+  stage.classList.remove('dragover');
+});
+stage.addEventListener('drop', e => {
+  e.preventDefault(); stage.classList.remove('dragover');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f, bgImg ? 'A' : 'B');
+});
+
+function roundRectPath(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y);
+  c.lineTo(x+w-r,y); c.quadraticCurveTo(x+w,y,x+w,y+r);
+  c.lineTo(x+w,y+h-r); c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r);
+  c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y);
+  c.closePath();
+}
+function canvasToImage(cv){
+  return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = cv.toDataURL(); });
+}
+$('#btnDemo').onclick = async () => {
+  const b = document.createElement('canvas'); b.width = 800; b.height = 600;
+  const c = b.getContext('2d');
+  const g = c.createLinearGradient(0,0,800,600);
+  g.addColorStop(0,'#dbeafe'); g.addColorStop(1,'#fbcfe8');
+  c.fillStyle = g; c.fillRect(0,0,800,600);
+  c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1;
+  for (let x=0; x<=800; x+=40){ c.beginPath(); c.moveTo(x,0); c.lineTo(x,600); c.stroke(); }
+  for (let y=0; y<=600; y+=40){ c.beginPath(); c.moveTo(0,y); c.lineTo(800,y); c.stroke(); }
+  c.fillStyle = '#475569'; c.font = 'bold 28px "Microsoft YaHei", sans-serif'; c.fillText('底图 B', 36, 58);
+  c.font = '15px "Microsoft YaHei", sans-serif'; c.fillText('拖动四角、边中点圆点和右侧圆钮试试', 36, 566);
+
+  const a = document.createElement('canvas'); a.width = 420; a.height = 300;
+  const d = a.getContext('2d');
+  d.fillStyle = 'rgba(239,68,68,.92)';
+  roundRectPath(d,6,6,408,288,24); d.fill();
+  d.strokeStyle = 'rgba(255,255,255,.9)'; d.lineWidth = 4;
+  roundRectPath(d,16,16,388,268,18); d.stroke();
+  d.fillStyle = '#ffffff'; d.font = 'bold 36px "Microsoft YaHei", sans-serif';
+  d.textAlign = 'center'; d.fillText('叠加图 A', 210, 150);
+  d.font = '17px "Microsoft YaHei", sans-serif'; d.fillText('移动 · 旋转 · 缩放 · 擦除', 210, 190);
+
+  setB(await canvasToImage(b));
+  setA(await canvasToImage(a));
+  setTool('transform');
+};
+
+initCanvasSize(800,600);
+resetHistory();
+setTool('transform');
+updateUI();
+updateFileInfo();
+scheduleRender();
+</script>
+</body>
+</html>
