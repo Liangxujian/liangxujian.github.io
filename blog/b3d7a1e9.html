@@ -429,11 +429,9 @@
 </ol>
 <h3 id="4-4-硬盘与存储空间">4.4 硬盘与存储空间</h3>
 <ol>
-<li>
-<p>Web 管理界面 → 系统设置 → 存储空间管理 → 创建存储空间；</p>
-</li>
-<li>
-<p><strong>先选文件系统</strong>（fnOS 支持三种，建成后再改要重建）：</p>
+<li>Web 管理界面 → 系统设置 → 存储空间管理 → 创建存储空间；</li>
+<li><strong>先选文件系统</strong>（fnOS 支持三种，建成后再改要重建）：</li>
+</ol>
 <table>
 <thead>
 <tr>
@@ -460,20 +458,17 @@
 </tr>
 </tbody>
 </table>
-</li>
-<li>
-<p><strong>选盘有硬约束</strong>：接口协议、连接方式、逻辑扇区大小不同的盘不能组同一存储空间（见 2.2）。买盘前先想清楚哪些盘走 SATA、哪些走 USB，USB 的那块只能单独成池。</p>
-</li>
-<li>
-<p><strong>选存储模式</strong>：</p>
+<ol start="3">
+<li><strong>选盘有硬约束</strong>：接口协议、连接方式、逻辑扇区大小不同的盘不能组同一存储空间（见 2.2）。买盘前先想清楚哪些盘走 SATA、哪些走 USB，USB 的那块只能单独成池。</li>
+<li><strong>选存储模式</strong>：
 <ul>
 <li><strong>2 块及以上、接口一致</strong> → TRAID（容忍盘容量不一致，坏一块不丢数据）；</li>
 <li><strong>1 块盘</strong> → 单盘模式，<strong>没有任何冗余</strong>，只能靠备份；</li>
 <li>⚠️ TRAID 的「坏一块不丢数据」前提是<strong>至少 2 块盘</strong>且组池成功，单盘模式不适用。</li>
 </ul>
 </li>
-<li>
-<p><strong>容量预估</strong>（建池前先算，避免建完发现不够）：</p>
+<li><strong>容量预估</strong>（建池前先算，避免建完发现不够）：</li>
+</ol>
 <table>
 <thead>
 <tr>
@@ -501,8 +496,6 @@
 </tbody>
 </table>
 <p>再留 <strong>20% 余量</strong>，机械盘写满后性能会明显下降。</p>
-</li>
-</ol>
 <h3 id="4-5-创建共享与账号">4.5 创建共享与账号</h3>
 <ol>
 <li>建 2~3 个用户（如 <code>dad</code>、<code>mom</code>、<code>guest</code>），<strong>禁用默认 admin 弱口令</strong>，各用户密码独立；</li>
