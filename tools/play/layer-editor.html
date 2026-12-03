@@ -32,11 +32,11 @@
   .keys kbd { display:inline-block; min-width:18px; text-align:center; padding:0 4px; border:1px solid #d5d9e0; border-bottom-width:2px; border-radius:4px; background:#fafbfc; font-family:inherit; font-size:11px; color:#333; }
   #status { margin-top:10px; padding:8px 10px; background:#f6f8fb; border-radius:6px; font-size:11.5px; color:#555; line-height:1.6; font-variant-numeric:tabular-nums; white-space:pre-line; }
   .hint { font-size:11px; color:#999; line-height:1.55; margin-top:6px; }
-  #touchbar { display:none; flex:none; flex-direction:column; gap:6px; padding:8px 10px; background:#fff; border-top:1px solid #e2e4e8; }
-  .trow { display:grid; gap:5px; }
-  .trow8 { grid-template-columns:repeat(8, minmax(0,1fr)); }
-  .trow7 { grid-template-columns:repeat(7, minmax(0,1fr)); }
-  .trow button { width:100%; min-width:0; min-height:42px; padding:4px 1px; font-size:12px; border-radius:8px; touch-action:manipulation; white-space:nowrap; overflow:hidden; }
+  #touchbar { display:none; flex:none; flex-direction:column; gap:6px; padding:6px 8px; box-sizing:border-box; width:100%; overflow:hidden; background:#fff; border-top:1px solid #e2e4e8; }
+  .trow { display:grid; gap:5px; min-width:0; }
+  .trow8 { grid-template-columns:repeat(4, minmax(0,1fr)); }
+  .trow7 { grid-template-columns:repeat(4, minmax(0,1fr)); }
+  .trow button { width:100%; min-width:0; min-height:44px; padding:4px 1px; font-size:13px; border-radius:8px; touch-action:manipulation; white-space:nowrap; overflow:hidden; }
   .trow button:active, .trow button.pressed { background:#2f6fd0; color:#fff; border-color:#2f6fd0; }
   #drawerToggle { display:none; width:100%; min-height:40px; }
   @media (max-width: 760px){
@@ -87,6 +87,7 @@
     <button data-act="undo">撤销</button>
     <button data-act="redo">重做</button>
     <button data-act="export">导出</button>
+    <button data-act="viewreset">视图复位</button>
   </div>
 </div>
 
@@ -150,7 +151,13 @@
       <button id="btnReset" class="wide">重置 A 层</button>
       <button id="btnExport" class="wide">导出 PNG</button>
     </div>
+    <div class="row">
+      <button id="btnViewOut" class="wide">视图 −</button>
+      <button id="btnViewReset" class="wide">视图 100%</button>
+      <button id="btnViewIn" class="wide">视图 +</button>
+    </div>
     <div id="status"></div>
+    <div class="hint">视图缩放只放大/缩小操作台画面（A 与 B 一起），不改变图层参数，也不影响导出的 PNG。</div>
   </div>
 
   <div class="sec sec-keys">
@@ -158,11 +165,12 @@
     <div class="keys">
       <div><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 移动 1 px，<kbd>Shift</kbd> 加按为 10 px</div>
       <div><kbd>Q</kbd><kbd>E</kbd> 旋转 ∓1°，<kbd>Shift</kbd> 加按为 15°</div>
-      <div><kbd>+</kbd><kbd>-</kbd> 等比缩放 ±2%，变换工具下滚轮同效</div>
+      <div><kbd>+</kbd><kbd>-</kbd> 等比缩放 ±1%，变换工具下滚轮同效</div>
       <div><kbd>,</kbd><kbd>.</kbd> 透明度 ∓5%（英文输入状态）</div>
       <div><kbd>[</kbd><kbd>]</kbd> 橡皮擦大小 ∓4 px，滚轮同效</div>
       <div><kbd>1</kbd> 变换工具，<kbd>2</kbd> 橡皮擦</div>
       <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销，<kbd>Ctrl</kbd>+<kbd>Y</kbd> 重做</div>
+      <div>双指捏合 = 缩放视图（A+B 一起），不旋转、不移动图层</div>
     </div>
   </div>
 </div>
@@ -186,9 +194,36 @@ let history = [], future = [], lastKey = null, lastTime = 0;
 let drag = null, mouse = null, rafPending = false, checkerPattern = null;
 let activePointers = new Map(), gesture = null;
 
+// 视图（操作台）缩放：只影响显示，不改变图层参数，也不进入撤销历史
+const VIEW_MIN = 0.25, VIEW_MAX = 5;
+let viewZoom = 1, viewPan = { x:0, y:0 };
+
 const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
 const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
 function normalizeAngle(a){ a = a % 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a; }
+function contentFrom(s, k, pan){
+  const cx = W/2, cy = H/2;
+  return { x:(s.x - cx - pan.x)/k + cx, y:(s.y - cy - pan.y)/k + cy };
+}
+function applyView(c){
+  const cx = W/2, cy = H/2;
+  c.translate(cx + viewPan.x, cy + viewPan.y);
+  c.scale(viewZoom, viewZoom);
+  c.translate(-cx, -cy);
+}
+function setViewZoom(k, anchor){
+  k = clamp(k, VIEW_MIN, VIEW_MAX);
+  const a = anchor || { x:W/2, y:H/2 };
+  const q = contentFrom(a, viewZoom, viewPan);
+  viewZoom = k;
+  viewPan.x = a.x - W/2 - k*(q.x - W/2);
+  viewPan.y = a.y - H/2 - k*(q.y - H/2);
+  updateUI(); scheduleRender();
+}
+function resetView(){
+  viewZoom = 1; viewPan = { x:0, y:0 };
+  updateUI(); scheduleRender();
+}
 
 function initCanvasSize(w,h){
   const k = Math.min(1, MAX_EDGE / Math.max(w,h));
@@ -200,6 +235,7 @@ function initCanvasSize(w,h){
 }
 function fitDisplay(){
   const pad = compact() ? 16 : 48;
+  view.style.width = '0px'; view.style.height = '0px';
   const maxW = stage.clientWidth - pad, maxH = stage.clientHeight - pad;
   const k = Math.min(maxW/W, maxH/H, 1);
   view.style.width  = Math.max(1, Math.round(W*k)) + 'px';
@@ -311,20 +347,31 @@ function drawOverlay(c){
   c.restore();
 }
 
+function drawA(c){
+  c.save();
+  c.globalAlpha = state.opacity;
+  c.translate(state.x, state.y);
+  c.rotate(state.rot * Math.PI/180);
+  c.scale(state.sx, state.sy);
+  c.drawImage(layer, -aw/2, -ah/2);
+  c.restore();
+}
 function paint(c, forExport){
   c.clearRect(0,0,W,H);
-  if (!forExport) drawChecker(c);
-  if (bgImg) c.drawImage(bgImg, 0, 0, W, H);
-  if (aImg){
-    c.save();
-    c.globalAlpha = state.opacity;
-    c.translate(state.x, state.y);
-    c.rotate(state.rot * Math.PI/180);
-    c.scale(state.sx, state.sy);
-    c.drawImage(layer, -aw/2, -ah/2);
-    c.restore();
+  if (forExport){
+    // 导出只输出合成结果：视图缩放是查看状态，不参与导出
+    if (bgImg) c.drawImage(bgImg, 0, 0, W, H);
+    if (aImg) drawA(c);
+    return;
   }
-  if (!forExport) drawOverlay(c);
+  c.fillStyle = '#2b2e33'; c.fillRect(0,0,W,H);
+  c.save();
+  applyView(c);
+  drawChecker(c);
+  if (bgImg) c.drawImage(bgImg, 0, 0, W, H);
+  if (aImg) drawA(c);
+  drawOverlay(c);
+  c.restore();
 }
 function scheduleRender(){
   if (rafPending) return;
@@ -410,7 +457,8 @@ function updateUI(){
   $('#vBrush').textContent = brushSize + ' px';
   $('#status').textContent = '位置 ' + Math.round(state.x) + ',' + Math.round(state.y)
     + ' · 旋转 ' + Math.round(state.rot) + '° · 缩放 ' + Math.round(state.sx*100) + '%×' + Math.round(state.sy*100) + '%'
-    + '\n撤销 ' + (history.length-1) + ' / 重做 ' + future.length + ' · 画布 ' + W + '×' + H;
+    + '\n撤销 ' + (history.length-1) + ' / 重做 ' + future.length + ' · 画布 ' + W + '×' + H
+    + ' · 视图 ' + Math.round(viewZoom*100) + '%';
   updateButtons();
 }
 function updateFileInfo(){
@@ -430,6 +478,7 @@ function setB(img){
   bgImg = img;
   initCanvasSize(img.naturalWidth, img.naturalHeight);
   if (aImg){ state.x = W/2; state.y = H/2; }
+  viewZoom = 1; viewPan = { x:0, y:0 };
   resetHistory(); updateUI(); updateFileInfo(); scheduleRender();
 }
 function setA(img){
@@ -455,10 +504,10 @@ function setTool(t){
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   const hints = {
     transform: compact()
-      ? '单指拖图片移动；四角方块等比缩放；边中点圆点单向缩放；右侧圆钮旋转；双指可捏合缩放并旋转'
-      : '拖图片本体移动；四角小方块=等比缩放；四边中点圆点=单向缩放；右侧圆钮=绕中心旋转',
+      ? '单指拖图片移动；四角方块等比缩放；边中点圆点单向缩放；右侧圆钮旋转；双指捏合只缩放视图（A+B 一起）'
+      : '拖图片本体移动；四角小方块=等比缩放；四边中点圆点=单向缩放；右侧圆钮=绕中心旋转；双指捏合=缩放视图',
     erase: compact()
-      ? '单指涂抹或点一下擦除；用底部「笔− / 笔+」调大小；双指可捏合缩放'
+      ? '单指涂抹或点一下擦除；用底部「笔− / 笔+」调大小；双指捏合只缩放视图'
       : '在 A 上涂抹或单击一下即可擦除，露出下面的 B；滚轮或 [ ] 调笔刷大小'
   };
   $('#toolHint').textContent = hints[t];
@@ -475,13 +524,16 @@ function runAct(a){
     case 'rotm':  state.rot = normalizeAngle(state.rot - 1); commit('rotate'); break;
     case 'rotp':  state.rot = normalizeAngle(state.rot + 1); commit('rotate'); break;
     case 'scm':
-      state.sx = clamp(state.sx / 1.02, 0.02, 20);
-      state.sy = clamp(state.sy / 1.02, 0.02, 20);
+      state.sx = clamp(state.sx / 1.01, 0.02, 20);
+      state.sy = clamp(state.sy / 1.01, 0.02, 20);
       commit('scale'); break;
     case 'scp':
-      state.sx = clamp(state.sx * 1.02, 0.02, 20);
-      state.sy = clamp(state.sy * 1.02, 0.02, 20);
+      state.sx = clamp(state.sx * 1.01, 0.02, 20);
+      state.sy = clamp(state.sy * 1.01, 0.02, 20);
       commit('scale'); break;
+    case 'viewin':    setViewZoom(viewZoom * 1.1); break;
+    case 'viewout':   setViewZoom(viewZoom / 1.1); break;
+    case 'viewreset': resetView(); break;
     case 'brushm': brushSize = clamp(brushSize - 4, 2, 200); break;
     case 'brushp': brushSize = clamp(brushSize + 4, 2, 200); break;
     case 'toolmove':  setTool('transform'); break;
@@ -493,10 +545,12 @@ function runAct(a){
   updateUI(); scheduleRender();
 }
 
-function toCanvas(e){
+function toDisplay(e){
   const r = view.getBoundingClientRect();
   return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
 }
+function toContent(s){ return contentFrom(s, viewZoom, viewPan); }
+function toCanvas(e){ return toContent(toDisplay(e)); }
 function updateCursor(p){
   if (compact()) return;
   const h = hitHandle(p);
@@ -512,23 +566,25 @@ function updateCursor(p){
 view.addEventListener('pointerdown', e => {
   e.preventDefault();
   try { view.setPointerCapture(e.pointerId); } catch(err){}
-  const p = toCanvas(e); mouse = p;
-  activePointers.set(e.pointerId, p);
+  const s = toDisplay(e), p = toContent(s);
+  mouse = p;
+  activePointers.set(e.pointerId, s);
   if (activePointers.size >= 2){
     if (activePointers.size === 2){
-      if (drag && drag.type === 'erase'){
-        strokes.length = Math.max(0, state.strokeCount - 1);
-        state.strokeCount = strokes.length;
-        rebuildLayer();
+      // 双指只缩放视图；先把第一指已经产生的编辑正常收尾
+      if (drag){
+        if (drag.type === 'erase') commit('erase');
+        else if (drag.base && JSON.stringify(state) !== JSON.stringify(drag.base)) commit(drag.type);
+        drag = null;
       }
-      drag = null;
       const pts = [...activePointers.values()];
       const a = pts[0], b = pts[1];
+      const mid = { x:(a.x+b.x)/2, y:(a.y+b.y)/2 };
       gesture = {
-        base: {...state},
-        startDist: Math.max(1, Math.hypot(a.x-b.x, a.y-b.y)),
-        startAngle: Math.atan2(b.y-a.y, b.x-a.x),
-        center: { x:(a.x+b.x)/2, y:(a.y+b.y)/2 }
+        startZoom: viewZoom,
+        startDist: Math.max(1, dist(a,b)),
+        startMid: mid,
+        anchor: contentFrom(mid, viewZoom, viewPan)
       };
     }
     scheduleRender();
@@ -560,21 +616,17 @@ view.addEventListener('pointerdown', e => {
 });
 
 view.addEventListener('pointermove', e => {
-  const p = toCanvas(e); mouse = p;
-  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, p);
+  const s = toDisplay(e), p = toContent(s);
+  mouse = p;
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, s);
   if (gesture && activePointers.size >= 2){
     const pts = [...activePointers.values()];
     const a = pts[0], b = pts[1];
-    const d = Math.max(1, Math.hypot(a.x-b.x, a.y-b.y));
-    const ang = Math.atan2(b.y-a.y, b.x-a.x);
-    const g = gesture;
-    const k = d / g.startDist;
-    state.sx = clamp(g.base.sx * k, 0.02, 20);
-    state.sy = clamp(g.base.sy * k, 0.02, 20);
-    state.rot = normalizeAngle(g.base.rot + (ang - g.startAngle) * 180/Math.PI);
-    const c = { x:(a.x+b.x)/2, y:(a.y+b.y)/2 };
-    state.x = g.base.x + (c.x - g.center.x);
-    state.y = g.base.y + (c.y - g.center.y);
+    const d = Math.max(1, dist(a,b));
+    // 只改变视图缩放；锚点固定在手势起始中点，不旋转、不平移图层/视图
+    viewZoom = clamp(gesture.startZoom * d / gesture.startDist, VIEW_MIN, VIEW_MAX);
+    viewPan.x = gesture.startMid.x - W/2 - viewZoom * (gesture.anchor.x - W/2);
+    viewPan.y = gesture.startMid.y - H/2 - viewZoom * (gesture.anchor.y - H/2);
     updateUI(); scheduleRender();
     return;
   }
@@ -617,8 +669,7 @@ let pointerUp = function(e){
   activePointers.delete(e.pointerId);
   if (gesture){
     if (activePointers.size < 2){
-      gesture = null;
-      commit('gesture');
+      gesture = null;   // 视图状态不进入撤销历史
       updateUI();
     }
     view.style.cursor = tool === 'erase' ? 'crosshair' : 'grab';
@@ -669,12 +720,12 @@ window.addEventListener('keydown', e => {
     case 'q': case 'Q': state.rot = normalizeAngle(state.rot - (e.shiftKey ? 15 : 1)); action = 'rotate'; break;
     case 'e': case 'E': state.rot = normalizeAngle(state.rot + (e.shiftKey ? 15 : 1)); action = 'rotate'; break;
     case '+': case '=':
-      state.sx = clamp(state.sx * 1.02, 0.02, 20);
-      state.sy = clamp(state.sy * 1.02, 0.02, 20);
+      state.sx = clamp(state.sx * 1.01, 0.02, 20);
+      state.sy = clamp(state.sy * 1.01, 0.02, 20);
       action = 'scale'; break;
     case '-': case '_':
-      state.sx = clamp(state.sx / 1.02, 0.02, 20);
-      state.sy = clamp(state.sy / 1.02, 0.02, 20);
+      state.sx = clamp(state.sx / 1.01, 0.02, 20);
+      state.sy = clamp(state.sy / 1.01, 0.02, 20);
       action = 'scale'; break;
     case ',': case '<': case '，': state.opacity = clamp(state.opacity - 0.05, 0, 1); action = 'opacity'; break;
     case '.': case '>': case '。': state.opacity = clamp(state.opacity + 0.05, 0, 1); action = 'opacity'; break;
@@ -738,6 +789,9 @@ $('#sBrush').addEventListener('input', e => { brushSize = +e.target.value; updat
 $('#btnUndo').onclick = undo;
 $('#btnRedo').onclick = redo;
 $('#btnReset').onclick = () => { if (aImg) centerA(); };
+$('#btnViewOut').onclick = () => setViewZoom(viewZoom / 1.1);
+$('#btnViewIn').onclick = () => setViewZoom(viewZoom * 1.1);
+$('#btnViewReset').onclick = resetView;
 $('#btnExport').onclick = () => {
   const out = document.createElement('canvas'); out.width = W; out.height = H;
   paint(out.getContext('2d'), true);
