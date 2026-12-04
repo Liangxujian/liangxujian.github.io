@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>涂鸦叠图工具</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; height:100dvh; display:flex; font-family: -apple-system, "Microsoft YaHei", "Segoe UI", sans-serif; font-size:13px; background:#f4f5f7; color:#222; overflow:hidden; }
+  #stage { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; padding:24px; background:#2b2e33; position:relative; }
+  #view { display:block; background:#fff; box-shadow:0 2px 16px rgba(0,0,0,.35); cursor:default; touch-action:none; }
+  #viewWrap { position:relative; }
+  /* 画布右上角快捷「选择底图」按钮：虚线正方形、灰色 */
+  #addImgBtn { position:absolute; top:8px; right:8px; width:36px; height:36px; padding:0; z-index:5;
+               font:inherit; font-size:19px; font-weight:600; line-height:1;
+               border:2px dashed #9aa3b2; border-radius:8px; background:rgba(255,255,255,.82); color:#6b7484;
+               cursor:pointer; touch-action:manipulation; user-select:none; -webkit-tap-highlight-color:transparent; }
+  #addImgBtn:hover { background:#fff; color:#3a4552; border-color:#5a6472; }
+  #stage.dragover::after { content:"松开以设为底图"; position:absolute; inset:12px; border:2px dashed #7aa7ff; border-radius:12px; display:flex; align-items:center; justify-content:center; color:#dbe7ff; font-size:15px; background:rgba(20,30,50,.65); pointer-events:none; }
+  #panel { width:320px; flex:none; background:#fff; border-left:1px solid #e2e4e8; padding:16px; overflow-y:auto; }
+  /* 点标题向下收起（只留标题一行），再点向上冒出 */
+  #panel h1 { cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent; }
+  #foldArrow { float:right; color:#8a8f99; font-weight:400; margin-left:6px; }
+  #panel.collapsed > *:not(:first-child) { display:none; }
+  #panel.collapsed { overflow:visible; }
+  h1 { font-size:16px; margin:0 0 4px; font-weight:600; }
+  .sub { color:#777; font-size:12px; margin:0 0 14px; line-height:1.55; }
+  .sec { border-top:1px solid #eceef1; padding-top:12px; margin-top:14px; }
+  .sec:first-of-type { border-top:none; margin-top:0; padding-top:0; }
+  .sec h2 { font-size:12px; color:#8a8f99; font-weight:600; margin:0 0 8px; letter-spacing:.5px; }
+  .row { display:flex; gap:6px; margin-bottom:6px; }
+  button { font:inherit; font-size:12px; padding:6px 10px; border:1px solid #d8dce2; background:#fff; border-radius:6px; cursor:pointer; color:#333; }
+  button:hover { background:#f0f3f8; border-color:#b9c4d4; }
+  button.on { background:#2f6fd0; border-color:#2f6fd0; color:#fff; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.wide { flex:1; min-width:0; }
+  .tools3 { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .addwrap { position:relative; }
+  .popmenu { position:absolute; left:0; right:0; top:calc(100% + 2px); z-index:30;
+             display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:10px;
+             background:#fff; border:1px solid #cfd6e0; border-radius:10px;
+             box-shadow:0 8px 26px rgba(20,30,50,.24); }
+  .popmenu[hidden] { display:none; }
+  .popmenu button { display:flex; flex-direction:column; align-items:center; gap:5px;
+                    padding:9px 2px; font-size:11px; line-height:1.2; }
+  .popmenu button:hover { background:#eef3fb; border-color:#2f6fd0; }
+  .ic { display:block; width:22px; height:22px; background:#2f6fd0; flex:none; }
+  .ic-circle { border-radius:50%; }
+  .ic-triangle { clip-path:polygon(50% 3%, 98% 97%, 2% 97%); }
+  .ic-square { border-radius:2px; }
+  .ic-pentagon { clip-path:polygon(50% 2%, 98% 38%, 80% 98%, 20% 98%, 2% 38%); }
+  .ic-hexagon { clip-path:polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%); }
+  .colornote { color:#a2a8b2; font-size:11px; }
+  .keys summary { cursor:pointer; font-size:12px; color:#8a8f99; font-weight:600;
+                  letter-spacing:.5px; list-style:none; user-select:none; }
+  .keys summary::-webkit-details-marker { display:none; }
+  .keys summary::before { content:"▸ "; }
+  .keys details[open] summary::before { content:"▾ "; }
+  .keys details[open] summary { margin-bottom:8px; }
+  .tools3 button { padding:9px 2px; }
+  .colorline { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:12px; color:#555; }
+  .colorline span { flex:none; }
+  input[type=color] { width:46px; height:30px; padding:2px; border:1px solid #d8dce2; border-radius:6px; background:#fff; cursor:pointer; }
+  .sw { display:grid; grid-template-columns:repeat(4, 1fr); gap:5px; margin-bottom:10px; }
+  .sw button { height:24px; padding:0; border:1px solid #c3c9d4; border-radius:5px; }
+  .sw button.cur { box-shadow:0 0 0 2px #2f6fd0; border-color:transparent; }
+  .sw button.sw-w { box-shadow:inset 0 0 0 1px #9aa3b2; }
+  .sw button.sw-w.cur { box-shadow:0 0 0 2px #2f6fd0; }
+  .slider { margin-bottom:9px; }
+  .slider label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:3px; color:#555; }
+  .slider label b { font-weight:600; color:#2f6fd0; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; margin:0; accent-color:#2f6fd0; }
+  .keys { font-size:11.5px; line-height:1.9; color:#666; }
+  .keys kbd { display:inline-block; min-width:18px; text-align:center; padding:0 4px; border:1px solid #d5d9e0; border-bottom-width:2px; border-radius:4px; background:#fafbfc; font-family:inherit; font-size:11px; color:#333; }
+  #status { margin-top:10px; padding:8px 10px; background:#f6f8fb; border-radius:6px; font-size:11.5px; color:#555; line-height:1.6; font-variant-numeric:tabular-nums; white-space:pre-line; }
+  .hint { font-size:11px; color:#999; line-height:1.55; margin-top:6px; }
+  #touchbar { display:none; flex:none; flex-direction:column; gap:5px; padding:6px 8px; box-sizing:border-box; width:100%; overflow:hidden; background:#fff; border-top:1px solid #e2e4e8; }
+  .tabs { display:flex; flex:none; gap:5px; position:relative; overflow-x:auto; overflow-y:hidden;
+          scrollbar-width:none; -webkit-overflow-scrolling:touch; touch-action:pan-x; }
+  .tabs::-webkit-scrollbar { display:none; }
+  .tab { flex:none; min-width:78px; padding:8px 14px; font-size:13px; border-radius:8px;
+         border:1px solid #d8dce2; background:#f4f5f7; color:#555; white-space:nowrap;
+         touch-action:manipulation; user-select:none; -webkit-tap-highlight-color:transparent; }
+  .tab.on { background:#2f6fd0; border-color:#2f6fd0; color:#fff; }
+  #tabpanels { flex:none; }
+  .tpanel { display:none; touch-action:manipulation; }
+  .tpanel.on { display:block; }
+  .trow { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:5px; min-width:0; }
+  .trow button { width:100%; min-width:0; min-height:44px; padding:4px 1px; font-size:13px; border-radius:8px; touch-action:manipulation; white-space:nowrap; overflow:hidden; user-select:none; -webkit-tap-highlight-color:transparent; }
+  .trow button:active, .trow button.pressed { background:#2f6fd0; color:#fff; border-color:#2f6fd0; }
+  .trow button.swbtn { border:2px solid #fff; box-shadow:0 0 0 1px #d8dce2; }
+  .trow button.swbtn.cur, .trow button.swbtn.pressed { box-shadow:0 0 0 3px #2f6fd0; }
+  #drawerToggle { display:none; width:100%; min-height:40px; }
+  /* 手机端「形状 / 颜色」共用浮层：fixed 定位，避免被按钮区的 overflow 裁掉 */
+  .tbpop { position:fixed; z-index:60; left:8px; right:8px; max-width:420px; margin:0 auto;
+           padding:10px; background:#fff; border:1px solid #cfd6e0; border-radius:12px;
+           box-shadow:0 -6px 26px rgba(20,30,50,.28); }
+  .tbpop[hidden] { display:none; }
+  .tbpop-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
+  .tbpop-grid.g5 { grid-template-columns:repeat(5, minmax(0,1fr)); }
+  .tbpop-grid button { min-height:46px; padding:5px 1px; font-size:12px; border-radius:8px;
+                       display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+                       touch-action:manipulation; user-select:none; -webkit-tap-highlight-color:transparent; }
+  .tbpop-grid button .ic { width:20px; height:20px; }
+  .tbpop-grid button.swbtn { height:46px; padding:0; border:2px solid #fff; box-shadow:0 0 0 1px #d8dce2; }
+  .tbpop-grid button.swbtn.sw-w { box-shadow:0 0 0 1px #9aa3b2; }
+  .tbpop-grid button.swbtn.cur, .tbpop-grid button.swbtn.sw-w.cur { box-shadow:0 0 0 3px #2f6fd0; }
+  #tbColorBtn { display:flex; align-items:center; justify-content:center; gap:4px; }
+  #tbColorDot { display:inline-block; width:12px; height:12px; border-radius:50%; background:#e11d48;
+                flex:none; box-shadow:0 0 0 1px rgba(0,0,0,.18); }
+  @media (max-width: 760px){
+    body { flex-direction:column; }
+    #stage { flex:1; min-height:0; padding:8px; touch-action:none; }
+    #panel { width:100%; flex:none; max-height:38dvh; border-left:none; border-top:1px solid #e2e4e8; padding:12px; }
+    h1 { font-size:15px; margin-bottom:2px; padding:7px 2px; }
+    .sub { display:none; }
+    .sec { margin-top:10px; padding-top:9px; }
+    .sec h2 { margin-bottom:6px; }
+    .tools3 button, .popmenu button { min-height:44px; font-size:13px; }
+    .row button { min-height:40px; }
+    .sec-keys { display:none; }
+    #touchbar { display:flex; }
+    #drawerToggle { display:block; }
+    .params-body { display:none; }
+    .sec-params.open .params-body { display:block; }
+    .slider { margin-bottom:12px; }
+    input[type=range] { height:28px; }
+    #status { font-size:11px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div id="viewWrap">
+    <canvas id="view" width="800" height="600"></canvas>
+    <button id="addImgBtn" title="选择底图" aria-label="选择底图">＋</button>
+  </div>
+</div>
+
+<div id="touchbar">
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-tab="move">移动</button>
+    <button class="tab" data-tab="transform">变换</button>
+    <button class="tab" data-tab="style">涂鸦</button>
+    <button class="tab" data-tab="actions">操作</button>
+  </div>
+  <div id="tabpanels">
+
+    <div class="tpanel on" data-panel="move">
+      <div class="trow">
+        <button data-act="left10" data-repeat="1">←</button>
+        <button data-act="up10" data-repeat="1">↑</button>
+        <button data-act="down10" data-repeat="1">↓</button>
+        <button data-act="right10" data-repeat="1">→</button>
+      </div>
+    </div>
+
+    <div class="tpanel" data-panel="transform">
+      <div class="trow">
+        <button data-act="rotm5" data-repeat="1">转−</button>
+        <button data-act="rotp5" data-repeat="1">转+</button>
+        <button data-act="scm2" data-repeat="1">缩−</button>
+        <button data-act="scp2" data-repeat="1">放+</button>
+      </div>
+    </div>
+
+    <div class="tpanel" data-panel="style">
+      <div class="trow">
+        <button data-pop="shape" id="tbShapeBtn">＋ 形状 ▾</button>
+        <button data-pop="color" id="tbColorBtn"><i id="tbColorDot"></i> 颜色 ▾</button>
+        <button data-act="toolpen">画笔</button>
+        <button data-act="tooleraser">橡皮</button>
+      </div>
+    </div>
+
+    <div class="tpanel" data-panel="actions">
+      <div class="trow">
+        <button data-act="undo">撤销</button>
+        <button data-act="redo">重做</button>
+        <button data-act="dup">复制图层</button>
+        <button data-act="delete">删除图层</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- 手机端形状 / 颜色共用浮层，由「涂鸦」tab 里的按钮展开 -->
+<div id="tbPop" class="tbpop" hidden><div id="tbPopGrid" class="tbpop-grid"></div></div>
+
+<div id="panel">
+  <h1 id="panelTitle">涂鸦叠图工具 <span id="foldArrow">▾</span></h1>
+  <p class="sub">载入底图后，点「＋ 添加形状」选圆形/多边形叠上去；可多个叠放、变换、统一调色，最后导出合成 PNG。点上方标题可收起/展开本菜单。纯前端，图片不上传。</p>
+
+  <div class="sec">
+    <h2>1 · 底图</h2>
+    <div class="row">
+      <button id="btnBg" class="wide">选择底图</button>
+      <button id="btnDemo" class="wide">生成测试图</button>
+    </div>
+    <div id="fileInfo" class="hint">未载入底图（透明棋盘格），可直接把图片拖到画布上</div>
+    <input type="file" id="fileBg" accept="image/*" hidden>
+  </div>
+
+  <div class="sec">
+    <h2>2 · 涂鸦</h2>
+    <div class="addwrap">
+      <div class="row">
+        <button id="btnAddShape" class="wide" aria-expanded="false">＋ 添加形状 ▾</button>
+        <button id="btnDup" class="wide">复制</button>
+      </div>
+      <div id="shapes" class="popmenu" hidden>
+        <button data-shape="circle"><i class="ic ic-circle"></i>圆形</button>
+        <button data-shape="triangle"><i class="ic ic-triangle"></i>三角形</button>
+        <button data-shape="square"><i class="ic ic-square"></i>四边形</button>
+        <button data-shape="pentagon"><i class="ic ic-pentagon"></i>五边形</button>
+        <button data-shape="hexagon"><i class="ic ic-hexagon"></i>六边形</button>
+      </div>
+    </div>
+    <div class="colorline"><span>颜色</span><input type="color" id="cColor" value="#e11d48"><span class="colornote">涂鸦 / 画笔通用</span></div>
+    <div class="sw" id="swatches">
+      <button data-color="#000000" title="黑" style="background:#000000"></button>
+      <button data-color="#ffffff" title="白" class="sw-w" style="background:#ffffff"></button>
+      <button data-color="#e11d48" title="红" style="background:#e11d48"></button>
+      <button data-color="#f97316" title="橙" style="background:#f97316"></button>
+      <button data-color="#eab308" title="黄" style="background:#eab308"></button>
+      <button data-color="#16a34a" title="绿" style="background:#16a34a"></button>
+      <button data-color="#2563eb" title="蓝" style="background:#2563eb"></button>
+      <button data-color="#7c3aed" title="紫" style="background:#7c3aed"></button>
+    </div>
+    <div class="row">
+      <button id="btnUp" class="wide">上移</button>
+      <button id="btnDown" class="wide">下移</button>
+      <button id="btnDel" class="wide">删除</button>
+    </div>
+    <div class="hint">后添加的盖在上面；点画布上的形状选中。颜色同时用于新涂鸦与画笔，选中形状时改色会应用到它。</div>
+  </div>
+
+  <div class="sec sec-params" id="secParams">
+    <h2>3 · 工具与参数</h2>
+    <div class="tools3" id="tools">
+      <button data-tool="shape" class="on">图形变换</button>
+      <button data-tool="pen">画笔</button>
+      <button data-tool="eraser">橡皮</button>
+    </div>
+    <div class="hint" id="toolHint"></div>
+    <button id="drawerToggle">展开参数 ▾</button>
+    <div class="params-body">
+      <div class="slider">
+        <label>涂鸦透明度 <b id="vAlpha">100%</b></label>
+        <input type="range" id="sAlpha" min="0" max="100" value="100">
+      </div>
+      <div class="slider">
+        <label>画笔大小 <b id="vBrush">16 px</b></label>
+        <input type="range" id="sBrush" min="1" max="200" value="16">
+      </div>
+      <div class="slider">
+        <label>橡皮大小 <b id="vEraser">40 px</b></label>
+        <input type="range" id="sEraser" min="1" max="200" value="40">
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h2>4 · 操作</h2>
+    <div class="row">
+      <button id="btnUndo" class="wide">撤销</button>
+      <button id="btnRedo" class="wide">重做</button>
+      <button id="btnExport" class="wide">导出 PNG</button>
+    </div>
+    <div class="row">
+      <button id="btnViewOut" class="wide">视图 −</button>
+      <button id="btnViewReset" class="wide">视图 100%</button>
+      <button id="btnViewIn" class="wide">视图 +</button>
+    </div>
+    <div id="status"></div>
+    <div class="hint">视图缩放只放大/缩小操作台画面（底图 + 所有涂鸦一起），不改变任何参数，也不影响导出的 PNG；PC 上按 Alt + 滚轮（触控板捏合亦可），手机/平板上双指捏合。</div>
+  </div>
+
+  <div class="sec sec-keys keys">
+    <details>
+      <summary>快捷键（点击展开）</summary>
+      <div><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 移动选中涂鸦 1 px，<kbd>Shift</kbd> 10 px</div>
+      <div><kbd>Q</kbd><kbd>E</kbd> 旋转 ∓1°，<kbd>Shift</kbd> 15°</div>
+      <div><kbd>+</kbd><kbd>-</kbd> 等比缩放 ±1%</div>
+      <div><kbd>,</kbd><kbd>.</kbd> 选中涂鸦透明度 ∓5%</div>
+      <div><kbd>[</kbd><kbd>]</kbd> 当前画笔/橡皮大小 ∓4 px</div>
+      <div><kbd>1</kbd> 图形 <kbd>2</kbd> 画笔 <kbd>3</kbd> 橡皮，<kbd>Delete</kbd> 删除选中</div>
+      <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销，<kbd>Ctrl</kbd>+<kbd>Y</kbd> 重做</div>
+      <div><kbd>Alt</kbd>+滚轮 / 双指捏合 = 缩放视图，不旋转、不平移</div>
+    </details>
+  </div>
+</div>
+
+<script>
+/* ===================== 基础 ===================== */
+const $ = s => document.querySelector(s);
+const view = $('#view'), ctx = view.getContext('2d');
+const stage = $('#stage');
+const MAX_EDGE = 2048;
+const compact = () => window.matchMedia('(max-width: 760px)').matches;
+const coarse  = () => window.matchMedia('(pointer: coarse)').matches;
+const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+const dist  = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+function normalizeAngle(a){ a %= 360; if (a > 180) a -= 360; if (a < -180) a += 360; return a; }
+function shade(hex, k){
+  const m = /^#([\da-f]{6})$/i.exec(hex || '');
+  if (!m) return '#334155';
+  const n = parseInt(m[1],16);
+  const f = c => Math.round(c*k).toString(16).padStart(2,'0');
+  return '#' + f((n>>16)&255) + f((n>>8)&255) + f(n&255);
+}
+const NSHAPE = { triangle:3, square:4, pentagon:5, hexagon:6 };
+const SHAPE_NAME = { circle:'圆形', triangle:'三角形', square:'四边形', pentagon:'五边形', hexagon:'六边形' };
+
+/* ===================== 状态 ===================== */
+let W = 800, H = 600;
+let bgImg = null;                              // Image 或 canvas
+let ink = document.createElement('canvas');    // 离屏墨迹层：画笔与橡皮只作用于此
+let ictx = ink.getContext('2d');
+let shapes = [];                               // 涂鸦，数组顺序 = 覆盖顺序（后面的在上）
+let strokes = [];                              // 画笔/橡皮笔画（内容坐标）
+let selectedId = null;
+let uid = 0;
+let fgColor = '#e11d48', shapeAlpha = 1;   // 统一前景色：新涂鸦与画笔共用
+let brushSize = 16, eraserSize = 40;
+let tool = 'shape';
+let history = [], future = [], lastKey = null, lastTime = 0;
+let drag = null, mouse = null, rafPending = false, checkerPattern = null;
+let activePointers = new Map(), gesture = null;
+let syncedSel = -999;
+
+// 视图（操作台）缩放：只影响显示，不改参数、不进撤销历史、不参与导出
+const VIEW_MIN = 0.25, VIEW_MAX = 8;
+let viewZoom = 1, viewPan = { x:0, y:0 };
+
+/* ===================== 坐标 ===================== */
+function contentFrom(s, k, pan){
+  const cx = W/2, cy = H/2;
+  return { x:(s.x - cx - pan.x)/k + cx, y:(s.y - cy - pan.y)/k + cy };
+}
+function screenOf(q){
+  return { x:(q.x - W/2)*viewZoom + W/2 + viewPan.x,
+           y:(q.y - H/2)*viewZoom + H/2 + viewPan.y };
+}
+function applyView(c){
+  const cx = W/2, cy = H/2;
+  c.translate(cx + viewPan.x, cy + viewPan.y);
+  c.scale(viewZoom, viewZoom);
+  c.translate(-cx, -cy);
+}
+function setViewZoom(k, anchor){
+  k = clamp(k, VIEW_MIN, VIEW_MAX);
+  const a = anchor || { x:W/2, y:H/2 };
+  const q = contentFrom(a, viewZoom, viewPan);
+  viewZoom = k;
+  viewPan.x = a.x - W/2 - k*(q.x - W/2);
+  viewPan.y = a.y - H/2 - k*(q.y - H/2);
+  updateUI(); scheduleRender();
+}
+function resetView(){
+  viewZoom = 1; viewPan = { x:0, y:0 };
+  updateUI(); scheduleRender();
+}
+function toDisplay(e){
+  const r = view.getBoundingClientRect();
+  return { x:(e.clientX - r.left) * (W / r.width), y:(e.clientY - r.top) * (H / r.height) };
+}
+function toContent(s){ return contentFrom(s, viewZoom, viewPan); }
+function toCanvas(e){ return toContent(toDisplay(e)); }
+
+/* ===================== 画布尺寸 ===================== */
+function initCanvasSize(w,h){
+  const k = Math.min(1, MAX_EDGE / Math.max(w,h));
+  W = Math.max(1, Math.round(w*k));
+  H = Math.max(1, Math.round(h*k));
+  view.width = W; view.height = H;
+  ink.width = W; ink.height = H;
+  checkerPattern = null;
+  fitDisplay();
+  rebuildInk();
+}
+function fitDisplay(){
+  const pad = compact() ? 16 : 48;
+  // 先把画布归零，避免「画布撑大容器 → 容器又撑大画布」的反馈循环
+  view.style.width = '0px'; view.style.height = '0px';
+  const maxW = stage.clientWidth - pad, maxH = stage.clientHeight - pad;
+  const k = Math.min(maxW/W, maxH/H, 1);
+  view.style.width  = Math.max(1, Math.round(W*k)) + 'px';
+  view.style.height = Math.max(1, Math.round(H*k)) + 'px';
+}
+window.addEventListener('resize', fitDisplay);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitDisplay);
+
+/* 右上角「涂鸦叠图工具」标题：点击向下收起（只留标题），再点向上冒出 */
+const panelEl = $('#panel'), foldArrow = $('#foldArrow');
+$('#panelTitle').addEventListener('click', () => {
+  const c = panelEl.classList.toggle('collapsed');
+  foldArrow.textContent = c ? '▸' : '▾';
+  fitDisplay();   // 手机上收起后画布区域变高，需重新适配
+});
+
+/* 画布右上角 ＋ 按钮：快捷选择底图；拦截事件冒泡，避免触发画布手势 */
+const addImgBtn = $('#addImgBtn');
+['pointerdown','pointermove','pointerup','pointercancel'].forEach(t =>
+  addImgBtn.addEventListener(t, e => e.stopPropagation()));
+addImgBtn.addEventListener('click', e => { e.stopPropagation(); $('#fileBg').click(); });
+
+/* ===================== 形状几何 ===================== */
+// 局部坐标：外接正方形 [0, 2r]，中心 (r, r)
+function shapeMatrix(sh){
+  const r = sh.size;
+  return new DOMMatrix()
+    .translate(sh.x, sh.y)
+    .rotate(sh.rot)
+    .scale(sh.sx, sh.sy)
+    .translate(-r, -r);
+}
+function toShapeLocal(sh, p){
+  const q = shapeMatrix(sh).inverse().transformPoint(new DOMPoint(p.x, p.y));
+  return { x:q.x, y:q.y };
+}
+function verts(n, r){
+  const a = [];
+  for (let i=0;i<n;i++){
+    const t = -Math.PI/2 + i*2*Math.PI/n;
+    a.push({ x:r + r*Math.cos(t), y:r + r*Math.sin(t) });
+  }
+  return a;
+}
+function inConvex(p, vs){
+  let sign = 0;
+  for (let i=0;i<vs.length;i++){
+    const a = vs[i], b = vs[(i+1)%vs.length];
+    const cr = (b.x-a.x)*(p.y-a.y) - (b.y-a.y)*(p.x-a.x);
+    if (Math.abs(cr) < 1e-9) continue;
+    if (!sign) sign = Math.sign(cr);
+    else if (Math.sign(cr) !== sign) return false;
+  }
+  return true;
+}
+function hitShape(sh, p){
+  const lp = toShapeLocal(sh, p), r = sh.size;
+  if (sh.type === 'circle') return Math.hypot(lp.x-r, lp.y-r) <= r;
+  return inConvex(lp, verts(NSHAPE[sh.type], r));
+}
+function pickShape(p){
+  for (let i=shapes.length-1;i>=0;i--) if (hitShape(shapes[i], p)) return shapes[i];
+  return null;
+}
+function selected(){ return shapes.find(s => s.id === selectedId) || null; }
+
+function getHandles(sh){
+  const r = sh.size, M = shapeMatrix(sh);
+  const tp = (x,y) => { const q = M.transformPoint(new DOMPoint(x,y)); return { x:q.x, y:q.y }; };
+  const c00 = tp(0,0), c10 = tp(2*r,0), c11 = tp(2*r,2*r), c01 = tp(0,2*r);
+  const mid = (a,b) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2 });
+  const off = 34 / (sh.sx * viewZoom);   // 局部单位 → 屏幕上约 34px
+  return {
+    corners:[c00,c10,c11,c01],
+    top:mid(c00,c10), right:mid(c10,c11), bottom:mid(c11,c01), left:mid(c01,c00),
+    rot: tp(2*r + off, r)
+  };
+}
+function hitHandle(p, sh){
+  if (!sh) return null;
+  const Hd = getHandles(sh);
+  const hr = (coarse() ? 22 : 10) / viewZoom;
+  const rr = (coarse() ? 26 : 12) / viewZoom;
+  if (dist(p, Hd.rot) < rr) return { type:'rotate' };
+  for (let i=0;i<4;i++) if (dist(p, Hd.corners[i]) < hr) return { type:'scaleXY', corner:i };
+  if (dist(p, Hd.right) < hr || dist(p, Hd.left) < hr) return { type:'scaleX' };
+  if (dist(p, Hd.top) < hr || dist(p, Hd.bottom) < hr) return { type:'scaleY' };
+  return null;
+}
+
+/* ===================== 绘制 ===================== */
+function makeChecker(c){
+  const t = document.createElement('canvas'); t.width = t.height = 16;
+  const tc = t.getContext('2d');
+  tc.fillStyle = '#ffffff'; tc.fillRect(0,0,16,16);
+  tc.fillStyle = '#e6e8ec'; tc.fillRect(0,0,8,8); tc.fillRect(8,8,8,8);
+  checkerPattern = c.createPattern(t,'repeat');
+}
+function drawChecker(c){
+  if (!checkerPattern) makeChecker(c);
+  c.fillStyle = checkerPattern; c.fillRect(0,0,W,H);
+}
+function drawShape(c, sh, vz){
+  const r = sh.size, M = shapeMatrix(sh);
+  c.save();
+  c.transform(M.a, M.b, M.c, M.d, M.e, M.f);
+  c.beginPath();
+  if (sh.type === 'circle') c.arc(r, r, r, 0, Math.PI*2);
+  else {
+    const vs = verts(NSHAPE[sh.type], r);
+    c.moveTo(vs[0].x, vs[0].y);
+    for (let i=1;i<vs.length;i++) c.lineTo(vs[i].x, vs[i].y);
+    c.closePath();
+  }
+  c.globalAlpha = sh.alpha;
+  c.fillStyle = sh.color;
+  c.fill();
+  c.globalAlpha = 1;
+  c.lineWidth = 1.5 / (vz * Math.max(0.02, Math.sqrt(sh.sx*sh.sy)));
+  c.strokeStyle = shade(sh.color, .68);
+  c.stroke();
+  c.restore();
+}
+function drawOverlay(c){
+  const sh = selected(), u = 1/viewZoom, big = coarse() ? 1.6 : 1;
+  const col = tool === 'eraser' ? '#e2603f' : (tool === 'pen' ? '#16a34a' : '#2f6fd0');
+  c.save();
+  c.strokeStyle = col; c.fillStyle = '#fff'; c.lineWidth = 1.5*u;
+  if (sh && tool === 'shape'){
+    const Hd = getHandles(sh);
+    c.setLineDash([6*u, 4*u]);
+    c.beginPath(); c.moveTo(Hd.corners[0].x, Hd.corners[0].y);
+    for (let i=1;i<4;i++) c.lineTo(Hd.corners[i].x, Hd.corners[i].y);
+    c.closePath(); c.stroke();
+    c.setLineDash([]);
+    const cr = 5*big*u;
+    for (const h of Hd.corners){ c.fillRect(h.x-cr, h.y-cr, cr*2, cr*2); c.strokeRect(h.x-cr, h.y-cr, cr*2, cr*2); }
+    const er = 4*big*u;
+    for (const h of [Hd.top, Hd.right, Hd.bottom, Hd.left]){
+      c.beginPath(); c.arc(h.x, h.y, er, 0, Math.PI*2); c.fill(); c.stroke();
+    }
+    c.lineWidth = 1*u;
+    c.beginPath(); c.moveTo(Hd.right.x, Hd.right.y); c.lineTo(Hd.rot.x, Hd.rot.y); c.stroke();
+    const rr = 8*big*u;
+    c.lineWidth = 1.5*u;
+    c.beginPath(); c.arc(Hd.rot.x, Hd.rot.y, rr, 0, Math.PI*2); c.fill(); c.stroke();
+    c.beginPath(); c.arc(Hd.rot.x, Hd.rot.y, rr*0.55, -2.2, 1.9); c.stroke();
+    const ax = Hd.rot.x + rr*0.55*Math.cos(1.9), ay = Hd.rot.y + rr*0.55*Math.sin(1.9);
+    c.fillStyle = col;
+    c.beginPath(); c.moveTo(ax, ay);
+    c.lineTo(ax - 4*u*big*Math.sin(1.9), ay + 4*u*big*Math.cos(1.9));
+    c.lineTo(ax + 4*u*big*Math.cos(1.9), ay + 4*u*big*Math.sin(1.9));
+    c.closePath(); c.fill();
+    c.fillStyle = col;
+    c.beginPath(); c.arc(sh.x, sh.y, 3*u, 0, Math.PI*2); c.fill();
+  }
+  if (tool !== 'shape' && mouse){
+    const sz = tool === 'pen' ? brushSize : eraserSize;
+    c.lineWidth = 1.5*u;
+    c.beginPath(); c.arc(mouse.x, mouse.y, sz/2, 0, Math.PI*2); c.stroke();
+  }
+  c.restore();
+}
+function paint(c, forExport){
+  c.setTransform(1,0,0,1,0,0);
+  c.clearRect(0,0,W,H);
+  if (forExport){
+    // 导出 = 干净合成图：视图缩放为恒等，不含棋盘格/控制框/笔刷圈
+    if (bgImg) c.drawImage(bgImg, 0, 0, W, H);
+    for (const sh of shapes) drawShape(c, sh, 1);
+    c.drawImage(ink, 0, 0);
+    return;
+  }
+  c.fillStyle = '#2b2e33'; c.fillRect(0,0,W,H);
+  c.save();
+  applyView(c);
+  drawChecker(c);
+  if (bgImg) c.drawImage(bgImg, 0, 0, W, H);
+  for (const sh of shapes) drawShape(c, sh, viewZoom);
+  c.drawImage(ink, 0, 0);
+  drawOverlay(c);
+  c.restore();
+}
+function scheduleRender(){
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; paint(ctx, false); });
+}
+
+/* ===================== 墨迹层（画笔 / 橡皮） ===================== */
+function setupInk(st){
+  ictx.globalCompositeOperation = st.mode === 'erase' ? 'destination-out' : 'source-over';
+  ictx.strokeStyle = st.color; ictx.fillStyle = st.color;
+  ictx.lineCap = 'round'; ictx.lineJoin = 'round'; ictx.lineWidth = st.size;
+}
+function inkDot(st, p){
+  ictx.save(); setupInk(st);
+  ictx.beginPath(); ictx.arc(p.x, p.y, st.size/2, 0, Math.PI*2); ictx.fill();
+  ictx.restore();
+}
+function inkSeg(st, p0, p1){
+  ictx.save(); setupInk(st);
+  ictx.beginPath(); ictx.moveTo(p0.x, p0.y); ictx.lineTo(p1.x, p1.y); ictx.stroke();
+  ictx.beginPath(); ictx.arc(p1.x, p1.y, st.size/2, 0, Math.PI*2); ictx.fill();
+  ictx.restore();
+}
+function rebuildInk(){
+  ictx.setTransform(1,0,0,1,0,0);
+  ictx.globalCompositeOperation = 'source-over';
+  ictx.clearRect(0,0,W,H);
+  for (const st of strokes){
+    ictx.save(); setupInk(st);
+    if (st.pts.length === 1){
+      ictx.beginPath(); ictx.arc(st.pts[0].x, st.pts[0].y, st.size/2, 0, Math.PI*2); ictx.fill();
+    } else {
+      ictx.beginPath(); ictx.moveTo(st.pts[0].x, st.pts[0].y);
+      for (let i=1;i<st.pts.length;i++) ictx.lineTo(st.pts[i].x, st.pts[i].y);
+      ictx.stroke();
+    }
+    ictx.restore();
+  }
+  ictx.globalCompositeOperation = 'source-over';
+}
+
+/* ===================== 撤销 / 重做 ===================== */
+function snapshot(){ return JSON.stringify({ shapes, strokes }); }
+function restore(snap){
+  const o = JSON.parse(snap);
+  shapes = o.shapes; strokes = o.strokes;
+  if (!shapes.some(s => s.id === selectedId)) selectedId = null;
+  syncedSel = -999;
+  rebuildInk(); updateUI(); updateButtons(); scheduleRender();
+}
+function commit(key){
+  const snap = snapshot(), now = Date.now();
+  if (key && key === lastKey && now - lastTime < 600 && history.length > 1){
+    history[history.length-1] = snap;      // 连续同类微调合并为一步
+  } else {
+    history.push(snap);
+    if (history.length > 51) history.shift();
+  }
+  future.length = 0;
+  lastKey = key || null; lastTime = now;
+  updateButtons();
+}
+function resetHistory(){
+  history = [snapshot()]; future = []; lastKey = null; lastTime = 0;
+  updateButtons();
+}
+function undo(){
+  if (history.length <= 1) return;
+  future.push(history.pop());
+  restore(history[history.length-1]);
+  lastKey = null;
+}
+function redo(){
+  if (!future.length) return;
+  const s = future.pop();
+  history.push(s);
+  restore(s);
+  lastKey = null;
+}
+function updateButtons(){
+  $('#btnUndo').disabled = history.length <= 1;
+  $('#btnRedo').disabled = future.length === 0;
+}
+
+/* ===================== 形状操作 ===================== */
+function mkShape(type, x, y, size, color){
+  return { id:++uid, type, x, y, size, rot:0, sx:1, sy:1, color:color || fgColor, alpha:shapeAlpha };
+}
+function addShape(type){
+  const off = (shapes.length % 6) * 22;
+  const sh = mkShape(type, W/2 - 45 + off, H/2 - 45 + off, Math.min(W,H)*0.17);
+  shapes.push(sh); selectedId = sh.id;
+  commit(); updateUI(); scheduleRender();
+}
+function dupShape(){
+  const s = selected(); if (!s) return;
+  const c = { ...s, id:++uid, x:s.x + 26, y:s.y + 26 };
+  shapes.push(c); selectedId = c.id;
+  commit(); updateUI(); scheduleRender();
+}
+function deleteSelected(){
+  const i = shapes.findIndex(s => s.id === selectedId);
+  if (i < 0) return;
+  shapes.splice(i,1); selectedId = null;
+  commit(); updateUI(); scheduleRender();
+}
+function moveLayer(dir){
+  const i = shapes.findIndex(s => s.id === selectedId);
+  if (i < 0) return;
+  const j = i + dir;
+  if (j < 0 || j >= shapes.length) return;
+  const t = shapes[i]; shapes[i] = shapes[j]; shapes[j] = t;
+  commit(); scheduleRender();
+}
+function nudge(dx, dy, key){
+  const s = selected(); if (!s) return;
+  s.x += dx; s.y += dy;
+  commit(key); updateUI(); scheduleRender();
+}
+function rotateSel(deg, key){
+  const s = selected(); if (!s) return;
+  s.rot = normalizeAngle(s.rot + deg);
+  commit(key); updateUI(); scheduleRender();
+}
+function scaleSel(f, key){
+  const s = selected(); if (!s) return;
+  s.sx = clamp(s.sx*f, 0.02, 20); s.sy = clamp(s.sy*f, 0.02, 20);
+  commit(key); updateUI(); scheduleRender();
+}
+
+/* ===================== 界面更新 ===================== */
+function updateUI(){
+  if (selectedId !== syncedSel){
+    syncedSel = selectedId;
+    // 选中时控件显示该形状的属性，但不覆盖「新建默认色/默认透明度」
+    const s = selected();
+    const shownColor = s ? s.color : fgColor;
+    const shownAlpha = s ? s.alpha : shapeAlpha;
+    $('#cColor').value = shownColor;
+    $('#sAlpha').value = Math.round(shownAlpha*100);
+    $('#vAlpha').textContent = Math.round(shownAlpha*100) + '%';
+  }
+  $('#sBrush').value = brushSize;  $('#vBrush').textContent  = brushSize + ' px';
+  $('#sEraser').value = eraserSize; $('#vEraser').textContent = eraserSize + ' px';
+  const s = selected();
+  const info = s
+    ? '选中：' + SHAPE_NAME[s.type] + ' · 位置 ' + Math.round(s.x) + ',' + Math.round(s.y)
+      + ' · 旋转 ' + Math.round(s.rot) + '° · 缩放 ' + Math.round(s.sx*100) + '%×' + Math.round(s.sy*100) + '%'
+      + ' · 透明 ' + Math.round(s.alpha*100) + '%'
+    : '未选中涂鸦（点画布上的形状可选中）';
+  $('#status').textContent = info
+    + '\n涂鸦 ' + shapes.length + ' 个 · 笔迹 ' + strokes.length + ' 条 · 撤销 '
+    + (history.length-1) + ' / 重做 ' + future.length
+    + ' · 画布 ' + W + '×' + H + ' · 视图 ' + Math.round(viewZoom*100) + '%';
+  document.querySelectorAll('button[data-act="color"]').forEach(b =>
+    b.classList.toggle('cur', b.dataset.val === fgColor));
+  document.querySelectorAll('#swatches button[data-color]').forEach(b =>
+    b.classList.toggle('cur', b.dataset.color === fgColor));
+  const dot = $('#tbColorDot'); if (dot) dot.style.background = fgColor;
+  updateButtons();
+}
+function updateFileInfo(){
+  $('#fileInfo').textContent = bgImg
+    ? '底图：' + (bgImg.naturalWidth || bgImg.width) + '×' + (bgImg.naturalHeight || bgImg.height) + '，导出尺寸 ' + W + '×' + H
+    : '未载入底图（透明棋盘格），可直接把图片拖到画布上';
+}
+function setTool(t){
+  tool = t;
+  document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  const hints = {
+    shape: compact()
+      ? '单击形状选中；拖本体移动，四角方块等比缩放，边中点圆点单向缩放，右侧圆钮旋转；双指捏合只缩放视图'
+      : '单击形状选中；拖本体移动，四角方块等比缩放，边中点圆点单向缩放，右侧圆钮旋转；Alt+滚轮缩放视图',
+    pen:   '在画布上拖动或单击画一笔；滚轮 / [ ] 调画笔大小；Alt+滚轮缩放视图',
+    eraser:'在画布上拖动或单击擦掉笔迹（只擦画笔层，不动底图和涂鸦）；滚轮 / [ ] 调大小'
+  };
+  $('#toolHint').textContent = hints[t];
+  view.style.cursor = t === 'shape' ? 'default' : 'crosshair';
+  scheduleRender();
+}
+
+/* ===================== 底图 ===================== */
+function setBg(img){
+  bgImg = img;
+  initCanvasSize(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  viewZoom = 1; viewPan = { x:0, y:0 };
+  updateFileInfo(); updateUI(); scheduleRender();
+}
+function loadFile(file){
+  if (!file || !file.type.startsWith('image/')){ alert('请选择图片文件'); return; }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); setBg(img); };
+  img.onerror = () => { URL.revokeObjectURL(url); alert('图片读取失败'); };
+  img.src = url;
+}
+function makeDemo(){
+  const b = document.createElement('canvas'); b.width = 800; b.height = 600;
+  const c = b.getContext('2d');
+  const g = c.createLinearGradient(0,0,800,600);
+  g.addColorStop(0,'#dbeafe'); g.addColorStop(1,'#fbcfe8');
+  c.fillStyle = g; c.fillRect(0,0,800,600);
+  c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1;
+  for (let x=0;x<=800;x+=40){ c.beginPath(); c.moveTo(x,0); c.lineTo(x,600); c.stroke(); }
+  for (let y=0;y<=600;y+=40){ c.beginPath(); c.moveTo(0,y); c.lineTo(800,y); c.stroke(); }
+  c.fillStyle = '#475569'; c.font = 'bold 26px "Microsoft YaHei", sans-serif';
+  c.fillText('底图 · 试试添加几个涂鸦', 32, 52);
+  c.font = '15px "Microsoft YaHei", sans-serif';
+  c.fillText('两个示例涂鸦已叠好，点一下就能选中并拖动', 32, 574);
+  setBg(b);
+  shapes = [ mkShape('circle', 300, 270, 110, '#e11d48'), mkShape('hexagon', 470, 330, 120, '#2563eb') ];
+  shapes[1].alpha = .85;
+  strokes = [];
+  selectedId = shapes[1].id;
+  rebuildInk(); resetHistory(); setTool('shape'); updateUI(); scheduleRender();
+}
+
+/* ===================== 触摸条动作 ===================== */
+function runAct(a, val){
+  switch (a){
+    case 'left':  nudge(-1,0,'move'); break;
+    case 'right': nudge(1,0,'move'); break;
+    case 'up':    nudge(0,-1,'move'); break;
+    case 'down':  nudge(0,1,'move'); break;
+    case 'left10':  nudge(-10,0,'move'); break;
+    case 'right10': nudge(10,0,'move'); break;
+    case 'up10':    nudge(0,-10,'move'); break;
+    case 'down10':  nudge(0,10,'move'); break;
+    case 'rotm':  rotateSel(-1,'rotate'); break;
+    case 'rotp':  rotateSel(1,'rotate'); break;
+    case 'rotm5': rotateSel(-5,'rotate'); break;
+    case 'rotp5': rotateSel(5,'rotate'); break;
+    case 'scm':   scaleSel(1/1.01,'scale'); break;
+    case 'scp':   scaleSel(1.01,'scale'); break;
+    case 'scm2':  scaleSel(1/1.02,'scale'); break;
+    case 'scp2':  scaleSel(1.02,'scale'); break;
+    case 'alpham': case 'alphap': {
+      const s = selected();
+      if (s){
+        s.alpha = clamp(s.alpha + (a === 'alphap' ? 0.05 : -0.05), 0, 1);
+        shapeAlpha = s.alpha; commit('alpha');
+      }
+      break;
+    }
+    case 'brushm':
+      if (tool === 'eraser') eraserSize = clamp(eraserSize-4,1,200);
+      else brushSize = clamp(brushSize-4,1,200);
+      break;
+    case 'brushp':
+      if (tool === 'eraser') eraserSize = clamp(eraserSize+4,1,200);
+      else brushSize = clamp(brushSize+4,1,200);
+      break;
+    case 'toolshape': setTool('shape'); break;
+    case 'toolpen':   setTool('pen'); break;
+    case 'tooleraser':setTool('eraser'); break;
+    case 'shape':  if (val) addShape(val); break;
+    case 'color':  if (val) applyColor(val); break;
+    case 'dup':    dupShape(); break;
+    case 'layerup':   moveLayer(1); break;
+    case 'layerdown': moveLayer(-1); break;
+    case 'delete': deleteSelected(); break;
+    case 'undo': undo(); break;
+    case 'redo': redo(); break;
+    case 'viewin':  setViewZoom(viewZoom*1.1); break;
+    case 'viewout': setViewZoom(viewZoom/1.1); break;
+    case 'viewreset': resetView(); break;
+    case 'bg':   $('#fileBg').click(); break;
+    case 'demo': makeDemo(); break;
+    case 'export': exportPNG(); break;
+  }
+  updateUI(); scheduleRender();
+}
+
+/* ===================== 指针交互 ===================== */
+function updateCursor(p){
+  if (coarse()) return;
+  if (tool !== 'shape'){ view.style.cursor = 'crosshair'; return; }
+  const sh = selected();
+  if (sh){
+    const h = hitHandle(p, sh);
+    if (h){
+      if (h.type === 'rotate') view.style.cursor = 'grab';
+      else if (h.type === 'scaleXY') view.style.cursor = (h.corner === 0 || h.corner === 2) ? 'nwse-resize' : 'nesw-resize';
+      else view.style.cursor = h.type === 'scaleX' ? 'ew-resize' : 'ns-resize';
+      return;
+    }
+  }
+  view.style.cursor = pickShape(p) ? 'move' : 'default';
+}
+
+view.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  try { view.setPointerCapture(e.pointerId); } catch(err){}
+  const s = toDisplay(e), p = toContent(s);
+  mouse = p;
+  activePointers.set(e.pointerId, s);
+  if (activePointers.size >= 2){
+    if (activePointers.size === 2){
+      if (drag){
+        if (drag.type === 'pen' || drag.type === 'erase') commit();   // 每笔独立一步
+        else if (drag.base && drag.sh && JSON.stringify(drag.sh) !== JSON.stringify(drag.base)) commit(drag.type);
+        drag = null;
+      }
+      const pts = [...activePointers.values()], a = pts[0], b = pts[1];
+      const mid = { x:(a.x+b.x)/2, y:(a.y+b.y)/2 };
+      gesture = {
+        startZoom: viewZoom,
+        startDist: Math.max(1, dist(a,b)),
+        startMid: mid,
+        anchor: contentFrom(mid, viewZoom, viewPan)
+      };
+    }
+    scheduleRender();
+    return;
+  }
+  if (tool === 'shape'){
+    let sh = selected();
+    const h = sh && hitHandle(p, sh);
+    if (h){
+      drag = { type:h.type, sh, base:{...sh}, start:p, inv:shapeMatrix(sh).inverse(),
+               startLocal:toShapeLocal(sh, p),
+               startAngle:Math.atan2(p.y-sh.y, p.x-sh.x),
+               startDist:dist(p, {x:sh.x,y:sh.y}) };
+    } else {
+      sh = pickShape(p);
+      if (sh){
+        selectedId = sh.id;
+        drag = { type:'move', sh, base:{...sh}, start:p };
+      } else {
+        selectedId = null; drag = null;
+      }
+    }
+  } else {
+    const st = { mode:tool === 'eraser' ? 'erase' : 'draw',
+                 color: tool === 'eraser' ? '#000' : fgColor,
+                 size: tool === 'eraser' ? eraserSize : brushSize,
+                 pts:[p] };
+    strokes.push(st);
+    inkDot(st, p);
+    drag = { type:tool, st, last:p };
+  }
+  scheduleRender();
+});
+
+view.addEventListener('pointermove', e => {
+  const s = toDisplay(e), p = toContent(s);
+  mouse = p;
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, s);
+  if (gesture && activePointers.size >= 2){
+    const pts = [...activePointers.values()], a = pts[0], b = pts[1];
+    const d = Math.max(1, dist(a,b));
+    // 双指只改变视图缩放；锚点固定在手势起始中点，不旋转、不平移
+    viewZoom = clamp(gesture.startZoom * d / gesture.startDist, VIEW_MIN, VIEW_MAX);
+    viewPan.x = gesture.startMid.x - W/2 - viewZoom*(gesture.anchor.x - W/2);
+    viewPan.y = gesture.startMid.y - H/2 - viewZoom*(gesture.anchor.y - H/2);
+    updateUI(); scheduleRender();
+    return;
+  }
+  if (!drag){
+    if (tool === 'shape') updateCursor(p);
+    else scheduleRender();
+    return;
+  }
+  const d = drag;
+  if (d.type === 'pen' || d.type === 'erase'){
+    inkSeg(d.st, d.last, p);
+    d.st.pts.push(p);
+    d.last = p;
+  } else if (d.type === 'move'){
+    d.sh.x = d.base.x + (p.x - d.start.x);
+    d.sh.y = d.base.y + (p.y - d.start.y);
+  } else if (d.type === 'rotate'){
+    const a = Math.atan2(p.y - d.base.y, p.x - d.base.x);
+    d.sh.rot = normalizeAngle(d.base.rot + (a - d.startAngle)*180/Math.PI);
+  } else {
+    const r = d.base.size;
+    const lp = d.inv.transformPoint(new DOMPoint(p.x, p.y));
+    const cx = d.startLocal.x - r, cy = d.startLocal.y - r;
+    const fx = Math.abs(lp.x - r) / Math.max(1e-6, Math.abs(cx));
+    const fy = Math.abs(lp.y - r) / Math.max(1e-6, Math.abs(cy));
+    if (d.type === 'scaleXY'){
+      const f = dist(lp, {x:r,y:r}) / Math.max(1e-6, dist(d.startLocal, {x:r,y:r}));
+      d.sh.sx = clamp(d.base.sx * f, 0.02, 20);
+      d.sh.sy = clamp(d.base.sy * f, 0.02, 20);
+    } else if (d.type === 'scaleX'){
+      d.sh.sx = clamp(d.base.sx * fx, 0.02, 20);
+      d.sh.sy = d.base.sy;
+    } else if (d.type === 'scaleY'){
+      d.sh.sy = clamp(d.base.sy * fy, 0.02, 20);
+      d.sh.sx = d.base.sx;
+    }
+  }
+  updateUI(); scheduleRender();
+});
+
+let pointerUp = function(e){
+  activePointers.delete(e.pointerId);
+  if (gesture){
+    if (activePointers.size < 2) gesture = null;   // 视图状态不进撤销历史
+    view.style.cursor = tool === 'shape' ? 'default' : 'crosshair';
+    scheduleRender();
+    return;
+  }
+  if (!drag) return;
+  const t = drag.type;
+  drag = null;
+  view.style.cursor = tool === 'shape' ? 'default' : 'crosshair';
+  commit(t === 'pen' || t === 'erase' ? null : t);
+  updateUI(); scheduleRender();
+};
+view.addEventListener('pointerup', pointerUp);
+view.addEventListener('pointercancel', pointerUp);
+view.addEventListener('pointerleave', () => { if (!drag && !gesture){ mouse = null; scheduleRender(); } });
+view.addEventListener('contextmenu', e => e.preventDefault());
+view.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.altKey || e.ctrlKey || e.metaKey){
+    // Alt 推荐；Ctrl/⌘ 保留以兼容触控板捏合（浏览器会合成 ctrlKey）
+    setViewZoom(viewZoom * (e.deltaY < 0 ? 1.1 : 1/1.1), toDisplay(e));
+    return;
+  }
+  if (tool === 'pen'){ brushSize = clamp(brushSize + (e.deltaY < 0 ? 4 : -4), 1, 200); }
+  else if (tool === 'eraser'){ eraserSize = clamp(eraserSize + (e.deltaY < 0 ? 4 : -4), 1, 200); }
+  updateUI(); scheduleRender();
+}, {passive:false});
+
+window.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
+  const mod = e.ctrlKey || e.metaKey, key = e.key;
+  if (key === 'Escape' && !tbPop.hidden){ closePop(); e.preventDefault(); return; }
+  if (mod && key.toLowerCase() === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && key.toLowerCase() === 'y'){ e.preventDefault(); redo(); return; }
+  if (inField) return;
+  const s = selected();
+  let handled = true;
+  switch (key){
+    case 'ArrowLeft':  if (s) nudge(e.shiftKey?-10:-1, 0, 'move'); break;
+    case 'ArrowRight': if (s) nudge(e.shiftKey?10:1, 0, 'move'); break;
+    case 'ArrowUp':    if (s) nudge(0, e.shiftKey?-10:-1, 'move'); break;
+    case 'ArrowDown':  if (s) nudge(0, e.shiftKey?10:1, 'move'); break;
+    case 'q': case 'Q': if (s) rotateSel(e.shiftKey?-15:-1, 'rotate'); break;
+    case 'e': case 'E': if (s) rotateSel(e.shiftKey?15:1, 'rotate'); break;
+    case '+': case '=': if (s) scaleSel(1.01, 'scale'); break;
+    case '-': case '_': if (s) scaleSel(1/1.01, 'scale'); break;
+    case ',': case '<': case '，':
+      if (s){ s.alpha = clamp(s.alpha-0.05,0,1); shapeAlpha = s.alpha; commit('alpha'); }
+      break;
+    case '.': case '>': case '。':
+      if (s){ s.alpha = clamp(s.alpha+0.05,0,1); shapeAlpha = s.alpha; commit('alpha'); }
+      break;
+    case '[':
+      if (tool === 'eraser') eraserSize = clamp(eraserSize-4,1,200);
+      else brushSize = clamp(brushSize-4,1,200);
+      break;
+    case ']':
+      if (tool === 'eraser') eraserSize = clamp(eraserSize+4,1,200);
+      else brushSize = clamp(brushSize+4,1,200);
+      break;
+    case 'Delete': case 'Backspace': deleteSelected(); break;
+    case '1': setTool('shape'); break;
+    case '2': setTool('pen'); break;
+    case '3': setTool('eraser'); break;
+    default: handled = false;
+  }
+  if (!handled) return;
+  e.preventDefault();
+  updateUI(); scheduleRender();
+});
+
+/* ===================== 控件绑定 ===================== */
+$('#btnBg').onclick = () => $('#fileBg').click();
+$('#btnDemo').onclick = makeDemo;
+$('#fileBg').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; });
+const shapeMenu = $('#shapes');
+function setShapeMenu(open){
+  shapeMenu.hidden = !open;
+  $('#btnAddShape').textContent = open ? '＋ 添加形状 ▴' : '＋ 添加形状 ▾';
+  $('#btnAddShape').setAttribute('aria-expanded', String(open));
+}
+$('#btnAddShape').addEventListener('click', e => { e.stopPropagation(); setShapeMenu(shapeMenu.hidden); });
+shapeMenu.addEventListener('click', e => {
+  const b = e.target.closest('button[data-shape]'); if (!b) return;
+  addShape(b.dataset.shape);
+  setShapeMenu(false);
+});
+document.addEventListener('pointerdown', e => {
+  if (!shapeMenu.hidden && !e.target.closest('#shapes') && !e.target.closest('#btnAddShape')) setShapeMenu(false);
+});
+$('#btnDup').onclick = dupShape;
+$('#btnUp').onclick = () => moveLayer(1);
+$('#btnDown').onclick = () => moveLayer(-1);
+$('#btnDel').onclick = deleteSelected;
+function applyColor(v){
+  fgColor = v;
+  $('#cColor').value = v;
+  const s = selected();
+  if (s){ s.color = v; commit('color'); }
+  updateUI(); scheduleRender();
+}
+$('#swatches').addEventListener('click', e => {
+  const b = e.target.closest('button[data-color]'); if (b) applyColor(b.dataset.color);
+});
+$('#cColor').addEventListener('input', e => {
+  fgColor = e.target.value;
+  const s = selected(); if (s) s.color = fgColor;
+  updateUI(); scheduleRender();
+});
+$('#cColor').addEventListener('change', () => { if (selected()) commit('color'); });
+$('#sAlpha').addEventListener('input', e => {
+  shapeAlpha = +e.target.value/100;
+  $('#vAlpha').textContent = Math.round(shapeAlpha*100) + '%';
+  const s = selected(); if (s) s.alpha = shapeAlpha;
+  scheduleRender();
+});
+$('#sAlpha').addEventListener('change', () => { if (selected()) commit('alpha'); });
+$('#sBrush').addEventListener('input', e => { brushSize = +e.target.value; updateUI(); });
+$('#sEraser').addEventListener('input', e => { eraserSize = +e.target.value; updateUI(); });
+$('#tools').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tool]'); if (b) setTool(b.dataset.tool);
+});
+$('#drawerToggle').addEventListener('click', () => {
+  const open = $('#secParams').classList.toggle('open');
+  $('#drawerToggle').textContent = open ? '收起参数 ▴' : '展开参数 ▾';
+});
+$('#btnUndo').onclick = undo;
+$('#btnRedo').onclick = redo;
+$('#btnViewOut').onclick = () => setViewZoom(viewZoom/1.1);
+$('#btnViewReset').onclick = resetView;
+$('#btnViewIn').onclick = () => setViewZoom(viewZoom*1.1);
+$('#btnExport').onclick = exportPNG;
+
+function exportPNG(){
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  paint(out.getContext('2d'), true);
+  out.toBlob(blob => {
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = u; a.download = '涂鸦合成.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+  }, 'image/png');
+}
+
+const touchbar = $('#touchbar'), tabsBar = $('#tabs');
+function selectTab(name){
+  closePop();
+  document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
+  document.querySelectorAll('#tabpanels .tpanel').forEach(p => {
+    const on = p.dataset.panel === name;
+    p.classList.toggle('on', on);
+    if (on) p.scrollTop = 0;
+  });
+  const b = document.querySelector('#tabs .tab[data-tab="' + name + '"]');
+  if (b && tabsBar.scrollWidth > tabsBar.clientWidth){
+    const left = clamp(b.offsetLeft - (tabsBar.clientWidth - b.offsetWidth)/2,
+                       0, tabsBar.scrollWidth - tabsBar.clientWidth);
+    tabsBar.scrollTo({ left, behavior:'smooth' });
+  }
+}
+tabsBar.addEventListener('click', e => {
+  const b = e.target.closest('button[data-tab]'); if (b) selectTab(b.dataset.tab);
+});
+
+/* ===================== 形状 / 颜色 浮层（手机端共用） ===================== */
+const tbPop = $('#tbPop'), tbPopGrid = $('#tbPopGrid');
+let tbPopKind = null;
+const POP_SHAPES = [
+  { v:'circle',   n:'圆形',   ic:'ic-circle' },
+  { v:'triangle', n:'三角形', ic:'ic-triangle' },
+  { v:'square',   n:'四边形', ic:'ic-square' },
+  { v:'pentagon', n:'五边形', ic:'ic-pentagon' },
+  { v:'hexagon',  n:'六边形', ic:'ic-hexagon' }
+];
+const POP_COLORS = [
+  ['#000000','黑'], ['#ffffff','白'], ['#e11d48','红'], ['#f97316','橙'],
+  ['#eab308','黄'], ['#16a34a','绿'], ['#2563eb','蓝'], ['#7c3aed','紫']
+];
+function setPopBtn(openKind){
+  $('#tbShapeBtn').textContent = openKind === 'shape' ? '＋ 形状 ▴' : '＋ 形状 ▾';
+  $('#tbColorBtn').innerHTML = '<i id="tbColorDot"></i> 颜色 ' + (openKind === 'color' ? '▴' : '▾');
+  $('#tbColorDot').style.background = fgColor;
+}
+function openPop(kind, btn){
+  if (!tbPop.hidden && tbPopKind === kind){ closePop(); return; }   // 再点一次收起
+  tbPopKind = kind;
+  tbPopGrid.className = 'tbpop-grid ' + (kind === 'shape' ? 'g5' : 'g4');
+  tbPopGrid.innerHTML = kind === 'shape'
+    ? POP_SHAPES.map(s => '<button data-act="shape" data-val="' + s.v + '"><i class="ic ' + s.ic + '"></i>' + s.n + '</button>').join('')
+    : POP_COLORS.map(c => '<button class="swbtn' + (c[0] === '#ffffff' ? ' sw-w' : '')
+        + (c[0] === fgColor ? ' cur' : '') + '" data-act="color" data-val="' + c[0]
+        + '" style="background:' + c[0] + '" title="' + c[1] + '" aria-label="' + c[1] + '"></button>').join('');
+  tbPop.hidden = false;
+  // 贴着 tab 条上沿向上弹出：整个按钮区（含触发按钮）保持可见，不被浮层遮住
+  const r = tabsBar.getBoundingClientRect();
+  tbPop.style.bottom = Math.max(8, window.innerHeight - r.top + 8) + 'px';
+  setPopBtn(kind);
+}
+function closePop(){
+  if (tbPop.hidden && !tbPopKind) return;
+  tbPop.hidden = true; tbPopKind = null;
+  setPopBtn(null);
+}
+touchbar.addEventListener('click', e => {
+  const b = e.target.closest('button[data-pop]'); if (b) openPop(b.dataset.pop, b);
+});
+tbPopGrid.addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  runAct(b.dataset.act, b.dataset.val);
+  closePop();
+});
+document.addEventListener('pointerdown', e => {
+  if (tbPop.hidden) return;
+  if (e.target.closest('#tbPop') || e.target.closest('button[data-pop]')) return;
+  closePop();
+});
+window.addEventListener('resize', () => { if (!compact()) closePop(); });
+
+// 按钮区可滚动：短按在抬手时执行，长按时连续微调；手指移动/系统取消(=滚动)不触发
+let tbBtn = null;
+function tbFire(b){ runAct(b.dataset.act, b.dataset.val); }
+touchbar.addEventListener('pointerdown', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  tbBtn = b;
+  try { b.setPointerCapture(e.pointerId); } catch(err){}
+  b.classList.add('pressed');
+  b._sx = e.clientX; b._sy = e.clientY; b._moved = false; b._long = false;
+  if (b.dataset.repeat === '1'){
+    b._t1 = setTimeout(() => {
+      if (!b._moved){ b._long = true; tbFire(b); b._t2 = setInterval(() => tbFire(b), 100); }
+    }, 320);
+  }
+});
+touchbar.addEventListener('pointermove', e => {
+  const b = tbBtn; if (!b || b._sx === undefined) return;
+  if (Math.hypot(e.clientX-b._sx, e.clientY-b._sy) > 10){
+    b._moved = true;
+    clearTimeout(b._t1); clearInterval(b._t2);
+    b.classList.remove('pressed');
+  }
+});
+function endPress(e){
+  const b = tbBtn; tbBtn = null;
+  if (!b || b._sx === undefined) return;
+  const cancelled = e.type === 'pointercancel';
+  clearTimeout(b._t1); clearInterval(b._t2);
+  b.classList.remove('pressed');
+  const moved = b._moved, long = b._long;
+  b._sx = b._sy = undefined; b._moved = false; b._long = false;
+  if (!cancelled && !moved && !long) tbFire(b);   // 短按单击
+}
+touchbar.addEventListener('pointerup', endPress);
+touchbar.addEventListener('pointercancel', endPress);
+// 兜底：指针在按钮外抬起、或浏览器未把事件派发到 touchbar 时也要清理状态
+window.addEventListener('pointerup', endPress);
+window.addEventListener('pointercancel', endPress);
+
+stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('dragover'); });
+stage.addEventListener('dragleave', e => {
+  if (e.relatedTarget && stage.contains(e.relatedTarget)) return;
+  stage.classList.remove('dragover');
+});
+stage.addEventListener('drop', e => {
+  e.preventDefault(); stage.classList.remove('dragover');
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+/* ===================== 启动 ===================== */
+initCanvasSize(800,600);
+resetHistory();
+setTool('shape');
+updateUI();
+updateFileInfo();
+scheduleRender();
+</script>
+</body>
+</html>

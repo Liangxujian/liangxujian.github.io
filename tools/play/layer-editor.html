@@ -157,7 +157,7 @@
       <button id="btnViewIn" class="wide">视图 +</button>
     </div>
     <div id="status"></div>
-    <div class="hint">视图缩放只放大/缩小操作台画面（A 与 B 一起），不改变图层参数，也不影响导出的 PNG。</div>
+    <div class="hint">视图缩放只放大/缩小操作台画面（A 与 B 一起），不改变图层参数，也不影响导出的 PNG；PC 上按住 Alt 滚动滚轮即可缩放（触控板捏合亦可），以鼠标所在位置为锚点。</div>
   </div>
 
   <div class="sec sec-keys">
@@ -170,7 +170,7 @@
       <div><kbd>[</kbd><kbd>]</kbd> 橡皮擦大小 ∓4 px，滚轮同效</div>
       <div><kbd>1</kbd> 变换工具，<kbd>2</kbd> 橡皮擦</div>
       <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销，<kbd>Ctrl</kbd>+<kbd>Y</kbd> 重做</div>
-      <div>双指捏合 = 缩放视图（A+B 一起），不旋转、不移动图层</div>
+      <div><kbd>Alt</kbd>+滚轮 / 双指捏合 = 缩放视图（A+B 一起），不旋转、不移动图层</div>
     </div>
   </div>
 </div>
@@ -505,10 +505,10 @@ function setTool(t){
   const hints = {
     transform: compact()
       ? '单指拖图片移动；四角方块等比缩放；边中点圆点单向缩放；右侧圆钮旋转；双指捏合只缩放视图（A+B 一起）'
-      : '拖图片本体移动；四角小方块=等比缩放；四边中点圆点=单向缩放；右侧圆钮=绕中心旋转；双指捏合=缩放视图',
+      : '拖图片本体移动；四角小方块=等比缩放；四边中点圆点=单向缩放；右侧圆钮=绕中心旋转；Alt+滚轮或触控板捏合=缩放视图',
     erase: compact()
       ? '单指涂抹或点一下擦除；用底部「笔− / 笔+」调大小；双指捏合只缩放视图'
-      : '在 A 上涂抹或单击一下即可擦除，露出下面的 B；滚轮或 [ ] 调笔刷大小'
+      : '在 A 上涂抹或单击一下即可擦除，露出下面的 B；滚轮或 [ ] 调笔刷大小；Alt+滚轮=缩放视图'
   };
   $('#toolHint').textContent = hints[t];
   view.style.cursor = t === 'erase' ? 'crosshair' : 'grab';
@@ -689,6 +689,11 @@ view.addEventListener('pointerleave', () => { if (!drag && !gesture){ mouse = nu
 view.addEventListener('contextmenu', e => e.preventDefault());
 view.addEventListener('wheel', e => {
   e.preventDefault();
+  if (e.altKey || e.ctrlKey || e.metaKey){
+    // Alt（推荐）/ Ctrl（触控板捏合会合成 ctrlKey）/ ⌘ + 滚轮：缩放操作台视图，以鼠标位置为锚点
+    setViewZoom(viewZoom * (e.deltaY < 0 ? 1.1 : 1/1.1), toDisplay(e));
+    return;
+  }
   if (!aImg) return;
   if (tool === 'erase'){
     brushSize = clamp(brushSize + (e.deltaY < 0 ? 4 : -4), 2, 200);
