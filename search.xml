@@ -11645,4 +11645,204 @@ FDD 是由 Jeff De Luca 和大师 Peter Coad 提出来的。像其他方法一�
         <tag>学习</tag>
       </tags>
   </entry>
+  <entry>
+    <title>SQL 在数据库工具里跑得好好的，一到应用就&quot;找不到列&quot;：一次 SELECT * 的推理</title>
+    <url>/blog/f578e760.html</url>
+    <content><![CDATA[<blockquote>
+<p>案子是从一条&quot;不可能出错&quot;的报错开始的。</p>
+<p>把日志里那条 SQL 原样请进数据库工具、填上参数、回车——数据秒回，一行不少，等于当场给 SQL 开了一份不在场证明。可回头看应用，异常依旧稳稳地砸下来：<code>can't get index from columnLabel[deliver_type]</code>。</p>
+<p>一边是&quot;我执行得好好的&quot;，一边是&quot;我找不到这一列&quot;。两份证词互相矛盾，而侦探的直觉是：<strong>矛盾的地方，往往就是凶手留下的指纹。</strong></p>
+<p>至于最后被指认出来的那个人，是一个我们再熟悉不过、以为完全透明的星号。</p>
+</blockquote>
+<span id="more"></span>
+<hr>
+<h2 id="一-案发现场：一条-清白-的-sql-和一句不讲理的证词">一、案发现场：一条&quot;清白&quot;的 SQL，和一句不讲理的证词</h2>
+<p>案情本身不复杂：某个数据产品的调用记录，要按交付方式把三类日志合并后统一排序分页。三张日志表字段不完全一样，于是用 <code>UNION ALL</code> 把列对齐，缺失的字段用 <code>NULL</code> 补齐，外面再套一层派生表做统一过滤和排序。</p>
+<p>大致长这样（省略大部分列）：</p>
+<figure class="highlight sql"><table><tr><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> t.<span class="operator">*</span></span><br><span class="line"><span class="keyword">FROM</span> (</span><br><span class="line">    <span class="keyword">SELECT</span> l.id <span class="keyword">AS</span> id, ..., <span class="string">&#x27;03&#x27;</span> <span class="keyword">AS</span> deliver_type, l.api_id <span class="keyword">AS</span> res_id, ...</span><br><span class="line">    <span class="keyword">FROM</span> log_a l <span class="keyword">INNER</span> <span class="keyword">JOIN</span> biz_task k <span class="keyword">ON</span> k.id <span class="operator">=</span> l.task_id</span><br><span class="line">    <span class="keyword">WHERE</span> l.is_deleted <span class="operator">=</span> <span class="number">0</span> <span class="keyword">AND</span> k.product_code <span class="operator">=</span> ?</span><br><span class="line"></span><br><span class="line">    <span class="keyword">UNION</span> <span class="keyword">ALL</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">SELECT</span> l.id <span class="keyword">AS</span> id, ..., <span class="string">&#x27;02&#x27;</span> <span class="keyword">AS</span> deliver_type, l.db_id <span class="keyword">AS</span> res_id, ...</span><br><span class="line">    <span class="keyword">FROM</span> log_b l <span class="keyword">INNER</span> <span class="keyword">JOIN</span> biz_task k <span class="keyword">ON</span> k.id <span class="operator">=</span> l.task_id</span><br><span class="line">    <span class="keyword">WHERE</span> l.is_deleted <span class="operator">=</span> <span class="number">0</span> <span class="keyword">AND</span> k.product_code <span class="operator">=</span> ?</span><br><span class="line"></span><br><span class="line">    <span class="keyword">UNION</span> <span class="keyword">ALL</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">SELECT</span> l.id <span class="keyword">AS</span> id, ..., <span class="string">&#x27;01&#x27;</span> <span class="keyword">AS</span> deliver_type, l.file_id <span class="keyword">AS</span> res_id, ...</span><br><span class="line">    <span class="keyword">FROM</span> log_c l <span class="keyword">INNER</span> <span class="keyword">JOIN</span> biz_task k <span class="keyword">ON</span> k.id <span class="operator">=</span> l.task_id</span><br><span class="line">    <span class="keyword">WHERE</span> l.is_deleted <span class="operator">=</span> <span class="number">0</span> <span class="keyword">AND</span> k.product_code <span class="operator">=</span> ?</span><br><span class="line">) t</span><br><span class="line"><span class="keyword">WHERE</span> <span class="number">1</span> <span class="operator">=</span> <span class="number">1</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> t.opt_time <span class="keyword">DESC</span>, t.id <span class="keyword">DESC</span></span><br><span class="line">LIMIT ?</span><br></pre></td></tr></table></figure>
+<p>XML 里用 <code>resultType</code> 直接映射到 VO，分页交给 MyBatis-Plus 插件。写完自己还挺满意：一次性查询、total 正确、排序全局统一，比&quot;各查一页再内存拼&quot;干净得多——像布置好了一间没有破绽的密室。</p>
+<p>然后应用递上了这么一段证词：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">DEBUG XxxMapper.queryPage : ==&gt;  Preparing: SELECT t.* FROM ( ... ) t WHERE 1 = 1 ORDER BY t.opt_time DESC, t.id DESC LIMIT ?</span><br><span class="line">DEBUG XxxMapper.queryPage : ==&gt; Parameters: &lt;产品标识&gt;(String), &lt;产品标识&gt;(String), &lt;产品标识&gt;(String), 10(Long)</span><br><span class="line">ERROR GlobalExceptionHandler : 运行时异常</span><br><span class="line"></span><br><span class="line">org.springframework.dao.InvalidDataAccessApiUsageException:</span><br><span class="line">  Error attempting to get column &#x27;deliver_type&#x27; from result set.</span><br><span class="line">  Cause: java.sql.SQLFeatureNotSupportedException: can&#x27;t get index from columnLabel[deliver_type].</span><br><span class="line"></span><br><span class="line">    at org.mybatis.spring.MyBatisExceptionTranslator.translateExceptionIfPossible(...)</span><br><span class="line">    at org.mybatis.spring.SqlSessionTemplate.selectList(...)</span><br><span class="line">    at com.baomidou.mybatisplus.core.override.MybatisMapperMethod.executeForIPage(...)</span><br></pre></td></tr></table></figure>
+<p>第一反应跟所有围观者一样：不可能吧。<code>Preparing</code> 正常、<code>Parameters</code> 正常，看起来 SQL 已经顺利出发；报错却说&quot;从结果集里取 <code>deliver_type</code> 出了事&quot;。</p>
+<p>于是把那条 SQL 复制进数据库工具，把三个 <code>?</code> 换成日志里的参数、<code>LIMIT ?</code> 换成 <code>LIMIT 10</code>，回车——<strong>数据正常返回，<code>deliver_type</code> 那一列清清楚楚，全是 <code>'03'</code> / <code>'02'</code> / <code>'01'</code></strong>。</p>
+<p>再跑一次应用，还是同一个错。同一条 SQL，两份完全相反的证词。案子成立。</p>
+<hr>
+<h2 id="二-嫌疑人名单：六个人-六份不在场证明">二、嫌疑人名单：六个人，六份不在场证明</h2>
+<p>遇到&quot;工具能跑、应用报错&quot;，最容易走的弯路就是反复怀疑 SQL 本身。我把当时列出的嫌疑人、取证方式和推理结论原样摆出来：</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>嫌疑人</th>
+<th>不在场证明（取证方式）</th>
+<th>推理结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>SQL 语法错 / 列不存在</td>
+<td>数据库工具同参数执行</td>
+<td>❌ 排除：正常返回，<code>deliver_type</code> 列确实存在</td>
+</tr>
+<tr>
+<td>2</td>
+<td>参数绑定错位</td>
+<td>对照 <code>Parameters</code> 日志逐个数</td>
+<td>❌ 排除：3 个产品标识 + 1 个 <code>LIMIT 10</code>，与占位符一一对应</td>
+</tr>
+<tr>
+<td>3</td>
+<td>VO 字段名没对上 / 驼峰没开</td>
+<td>核对 VO 属性与列别名</td>
+<td>❌ 排除：<code>deliverType</code> ↔ <code>deliver_type</code>，且其他查询同样自动映射且正常</td>
+</tr>
+<tr>
+<td>4</td>
+<td>分页插件把 <code>LIMIT</code> 改写坏了</td>
+<td>看最终 SQL 尾部</td>
+<td>❌ 排除：<code>LIMIT ?</code> 正常生成，参数里就是 <code>10(Long)</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>常量列 <code>'03' AS ...</code> 数据库不支持</td>
+<td>工具里单独执行该表达式</td>
+<td>❌ 排除：支持，且带别名返回正常</td>
+</tr>
+<tr>
+<td>6</td>
+<td>JDBC 驱动压根不支持按列名取值</td>
+<td>想一想项目里几十个 <code>resultType</code> 查询都活得好好的</td>
+<td>⚠️ 存疑：说不通，但&quot;按列名&quot;这几个字很刺眼</td>
+</tr>
+</tbody>
+</table>
+<p>六份不在场证明，五份无懈可击，第六份看着别扭却也说不通。<strong>当所有嫌疑人都有不在场证明时，只剩一种可能：案发地点找错了。</strong></p>
+<hr>
+<h2 id="三-被忽略的证词：异常类型与堆栈位置">三、被忽略的证词：异常类型与堆栈位置</h2>
+<p>停下来，把那两行异常重新请上证人席。有两个细节，之前被&quot;SQL 报错&quot;这个先入为主的判断盖住了。</p>
+<p><strong>线索一：异常类型是 <code>SQLFeatureNotSupportedException</code>，不是 <code>BadSqlGrammarException</code>，也不是普通的 <code>SQLException</code>。</strong></p>
+<p>它的语义是&quot;<strong>这个能力我没实现 / 我不支持</strong>&quot;，而不是&quot;你这条 SQL 写错了&quot;或&quot;这行数据不对&quot;。它在喊的是能力缺失，不是语法错误——证词指向的方向，从一开始就不是 SQL。</p>
+<p><strong>线索二：案发地点在结果集取值阶段，不是执行阶段。</strong></p>
+<p>堆栈落在 <code>SqlSessionTemplate.selectList</code> → <code>MybatisMapperMethod.executeForIPage</code> → <code>DefaultResultSetHandler</code> 这条链上；Spring 包装出的那句 <code>Error attempting to get column 'deliver_type' from result set</code> 更直白：<strong>是在从已经拿到的 ResultSet 里取这一列时出的事</strong>。</p>
+<p>配合日志时序，作案过程一目了然：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">Preparing   →  正常，SQL 准备好了</span><br><span class="line">Parameters  →  正常，参数绑好了</span><br><span class="line">（数据库执行并返回结果集）</span><br><span class="line">ERROR       →  取 deliver_type 这一列时炸了</span><br></pre></td></tr></table></figure>
+<p>也就是说，<strong>数据早就查回来了</strong>。案子不在&quot;查&quot;，在&quot;取&quot;。</p>
+<h3 id="最关键的一句证词">最关键的一句证词</h3>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">can&#x27;t get index from columnLabel[deliver_type]</span><br></pre></td></tr></table></figure>
+<p>这句话的主语不是数据库，而是某个 <strong>JDBC 结果集代理对象</strong>：它手里有一张「列标签 → 列序号」的映射表，现在有人拿着 <code>deliver_type</code> 来问&quot;这列是第几列&quot;，它查不到，于是抛了 <code>SQLFeatureNotSupportedException</code>。</p>
+<p>于是，两条完全不同的取证路线浮出水面：</p>
+<ul>
+<li><strong>数据库工具</strong>：直连数据库，逐行按<strong>列序号</strong>（第 1 列、第 2 列……）读值。列名漂不漂亮、能不能被反查，它根本不关心。</li>
+<li><strong>MyBatis 自动映射</strong>：对 <code>resultType</code> 的每个待映射列，走的是 <code>typeHandler.getResult(rs, columnName)</code>，也就是 <strong><code>rs.getString(&quot;deliver_type&quot;)</code></strong> 这种按<strong>列标签</strong>取值的路子。它必须先由驱动把 label 翻译成 index。</li>
+</ul>
+<p><strong>所谓&quot;工具正常、应用报错&quot;的密室，一半的机关就在这里：那位最会作证的证人，压根没走那条会炸的路。</strong></p>
+<h3 id="案发时-现场还有第三个人">案发时，现场还有第三个人</h3>
+<p>项目的数据源不是裸的 JDBC 连接，中间套了一层<strong>基于 ShardingSphere 的分库分表/加密代理数据源</strong>（shardingsphere-jdbc-core 5.1.2，外加国产库 JDBC 驱动）。这类代理数据源为了做结果归并、列解密、SQL 改写，会<strong>先解析 SQL</strong>，用解析结果构建 <code>columnLabelAndIndexMap</code>，再在 <code>ResultSet</code> 的 <code>getXxx(String)</code> 里用这张表把列名换成序号。</p>
+<p>日志里其实早留下了它的指纹：</p>
+<ul>
+<li>最终 SQL 前面被自动加了一段调用链注释；</li>
+<li>三个 <code>INNER JOIN ... ON k.id = l.task_id</code> 的 ON 后面，都被自动追加了一个 <code>AND k.&lt;应用编码字段&gt; = '&lt;某编码&gt;'</code> 条件。</li>
+</ul>
+<p>我写在 XML 里的 SQL 没有这些东西。<strong>SQL 被改写过</strong>——这就是&quot;第三名在场者&quot;留下的脚印。之前一直把它当透明管道，是这场推理里最贵的一个疏忽。</p>
+<hr>
+<h2 id="四-真相只有一个：那个">四、真相只有一个：那个 <code>*</code></h2>
+<p>线索齐了，证人也都问过了。剩下的，只是把那层一直被当成透明管道的东西，推到灯光底下。</p>
+<p>推理到这一步，该去翻案卷了。把异常原文丢进搜索引擎，结果几乎是逐字命中：ShardingSphere 的公开 issue（<a href="https://github.com/apache/shardingsphere/issues/31824">#31824</a>）里，有人给出了同样结构、同样报错的最小复现：</p>
+<figure class="highlight sql"><table><tr><td class="code"><pre><span class="line"><span class="comment">-- 报错</span></span><br><span class="line"><span class="keyword">SELECT</span> t.<span class="operator">*</span> <span class="keyword">FROM</span> (<span class="keyword">SELECT</span> s.field_1, IF(s.field_2 <span class="keyword">IS</span> <span class="keyword">NULL</span>, <span class="number">1</span>, <span class="number">2</span>) <span class="keyword">AS</span> field_2 <span class="keyword">FROM</span> sub s) t;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 改成这样就成功</span></span><br><span class="line"><span class="keyword">SELECT</span> t.field_1, t.field_2 <span class="keyword">FROM</span> (<span class="keyword">SELECT</span> s.field_1, IF(s.field_2 <span class="keyword">IS</span> <span class="keyword">NULL</span>, <span class="number">1</span>, <span class="number">2</span>) <span class="keyword">AS</span> field_2 <span class="keyword">FROM</span> sub s) t;</span><br></pre></td></tr></table></figure>
+<p>issue 里的原话大意是：<strong>因为有 <code>t.*</code> 才报这个错，显式写出列名就没事</strong>（同类还有 <a href="https://github.com/apache/shardingsphere/issues/21823">#21823</a>、<a href="https://github.com/apache/shardingsphere/issues/27878">#27878</a>，都是&quot;SQL 解析出的列名与实际 label 对不上&quot;）。</p>
+<p>把线索串起来，作案手法完整还原：</p>
+<ol>
+<li>代理数据源靠 <strong>SQL 解析器</strong>建立「列标签 → 序号」映射；</li>
+<li>最外层写的是 <code>SELECT t.*</code>，而 <code>t</code> 是一个<strong>派生表</strong>——解析器<strong>展不开这个 <code>*</code></strong>，映射表里没有子查询里那些别名列；</li>
+<li>MyBatis 自动映射按 label 取值，<code>rs.getString(&quot;deliver_type&quot;)</code> 一来，代理对象查表失败；</li>
+<li>抛出 <code>SQLFeatureNotSupportedException: can't get index from columnLabel[deliver_type]</code>。</li>
+</ol>
+<p><strong>为什么第一个倒下的是 <code>deliver_type</code>？</strong> 因为它是 UNION 第一段里<strong>第一个表达式别名列</strong>（<code>'03' AS deliver_type</code>）。推测前面 11 列都是 <code>l.xxx AS xxx</code> 这种真实列引用，解析还能对上；从这里开始的 <code>'03' AS ...</code>、<code>NULL AS ...</code> 全是派生出来的常量列，异常在第一个就炸了，后面的同类列连出场机会都没有。</p>
+<p>到这里，可以指认了：</p>
+<blockquote>
+<p><strong>SQL 没错，数据也一条不少地查回来了。错的不是&quot;怎么查&quot;，而是&quot;查回来之后按什么方式找列&quot;。</strong></p>
+<p>数据库工具之所以能替它作证，恰恰是因为它<strong>绕开了</strong>这条会炸的路径；我们拿这份证词当&quot;SQL 无罪&quot;的铁证，反而被它引向了最远的弯路。</p>
+</blockquote>
+<p>一个星号，就是这间密室的机关。它把&quot;执行&quot;和&quot;取值&quot;两件事，劈成了两个世界。</p>
+<hr>
+<h2 id="五-结案：把-摊开">五、结案：把 <code>*</code> 摊开</h2>
+<p>收网动作小得有点反高潮——只动 XML 里的一个 <code>SELECT</code> 列表，VO、入参、Mapper 接口、Service 一律没碰：</p>
+<figure class="highlight sql"><table><tr><td class="code"><pre><span class="line"><span class="comment">-- 修复前</span></span><br><span class="line"><span class="keyword">SELECT</span> t.<span class="operator">*</span></span><br><span class="line"><span class="keyword">FROM</span> ( ... <span class="keyword">UNION</span> <span class="keyword">ALL</span> ... ) t</span><br><span class="line"><span class="keyword">WHERE</span> <span class="number">1</span> <span class="operator">=</span> <span class="number">1</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> t.opt_time <span class="keyword">DESC</span>, t.id <span class="keyword">DESC</span></span><br><span class="line"></span><br><span class="line"><span class="comment">-- 修复后</span></span><br><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">    t.id, t.task_id, t.task_code, t.opt_num,</span><br><span class="line">    t.opt_result, t.opt_time,</span><br><span class="line">    ...          <span class="comment">-- 其余 22 列，共 28 列，须与 UNION 各段逐列对齐</span></span><br><span class="line"><span class="keyword">FROM</span> ( ... <span class="keyword">UNION</span> <span class="keyword">ALL</span> ... ) t</span><br><span class="line"><span class="keyword">WHERE</span> <span class="number">1</span> <span class="operator">=</span> <span class="number">1</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> t.opt_time <span class="keyword">DESC</span>, t.id <span class="keyword">DESC</span></span><br></pre></td></tr></table></figure>
+<p>列清单必须和 UNION 各段<strong>逐列对齐</strong>，否则会映射错位。这里做了一次机械核对，而不是靠肉眼：</p>
+<table>
+<thead>
+<tr>
+<th>检查项</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>公共列片段</td>
+<td>11 列</td>
+</tr>
+<tr>
+<td>每个 UNION 分支额外列</td>
+<td>17 列</td>
+</tr>
+<tr>
+<td>单段总列数</td>
+<td>28</td>
+</tr>
+<tr>
+<td>三段列数</td>
+<td>一致</td>
+</tr>
+<tr>
+<td>外层显式列数</td>
+<td>28</td>
+</tr>
+<tr>
+<td>外层顺序 vs UNION 第一段</td>
+<td>完全一致</td>
+</tr>
+<tr>
+<td>外层 <code>WHERE</code> / <code>ORDER BY</code> 引用的 10 个列</td>
+<td>全部在清单内</td>
+</tr>
+</tbody>
+</table>
+<p>改完，应用恢复，案件告破。为了不让下一个人再把机关装回去，顺手在 XML 注释里补了一条：<strong>外层必须显式列出全部列，禁止 <code>t.*</code>，并写明原因</strong>。</p>
+<hr>
+<h2 id="六-侦探的笔记：七条推理法则">六、侦探的笔记：七条推理法则</h2>
+<ol>
+<li><strong>&quot;工具能跑、应用报错&quot;不是&quot;SQL 无罪&quot;的证明。</strong> 先分清两段：数据库<strong>执行</strong>这一段，和客户端<strong>从 ResultSet 取值</strong>这一段。工具正常往往只证明了前半段。</li>
+<li><strong>异常类型是路标。</strong> <code>BadSqlGrammarException</code> 指向 SQL，<code>SQLFeatureNotSupportedException</code> 指向<strong>驱动/中间层的实现能力</strong>，<code>Error attempting to get column 'X' from result set</code> 直接把案发地点写在脸上了。</li>
+<li><strong>看日志时序。</strong> <code>Preparing</code> 和 <code>Parameters</code> 都正常 → 数据已经回来了，别再盯着 SQL 语法找茬，往结果映射和驱动层看。</li>
+<li><strong>找&quot;中间层指纹&quot;。</strong> 最终 SQL 里出现你没写过的注释、条件、括号，说明有代理/拦截器改写过 SQL。推理时必须把这位&quot;第三名在场者&quot;算进链路，别当透明管道。</li>
+<li><strong>派生表 + <code>SELECT *</code> 在代理数据源下是高风险写法。</strong> Code Review 里看到 <code>SELECT t.* FROM (子查询) t</code>，尤其子查询带表达式别名、<code>UNION</code>、聚合列时，直接要求摊开列清单。</li>
+<li><strong><code>UNION</code> 常量列要有稳定别名 + 显式投影。</strong> <code>'03' AS deliver_type</code>、<code>NULL AS file_name</code> 这类列依赖解析器的别名识别，<code>*</code> 一遮就丢。</li>
+<li><strong>善用异常原文搜案卷。</strong> <code>can't get index from columnLabel[...]</code> 这种高度特征化的字符串，往往比猜半天更快直达根因，而且能拿到可复现的最小用例。</li>
+</ol>
+<hr>
+<h2 id="七-若凶手还有同伙">七、若凶手还有同伙</h2>
+<p>显式列清单是成本最低、且有公开案卷佐证的解法。万一那位&quot;第三名在场者&quot;对 UNION 派生表的表达式列解析仍不完整，还有两条路：</p>
+<ul>
+<li><strong>给常量列补类型</strong>：<code>'03' AS deliver_type</code> → <code>CAST('03' AS VARCHAR) AS deliver_type</code>，<code>NULL AS ...</code> 同理；或把标记列换成从主表取真实列（代价是口径从&quot;日志实际所在表&quot;变成&quot;任务配置值&quot;）。</li>
+<li><strong>拆掉密室</strong>：把外层过滤条件全部下推到三个 UNION 分支，UNION 之后直接 <code>ORDER BY ... LIMIT ...</code>，彻底没有 <code>t.*</code>。改动较大，但把解析难度降到最低。</li>
+</ul>
+<hr>
+<h2 id="尾声">尾声</h2>
+<p>这个案子最迷惑的地方，是它把证据摆在了错误的一边：数据库工具里那张漂亮的表格，一直在替 SQL 作无罪辩护，而真正的犯人躲在&quot;执行成功&quot;之后的那层映射里，安静得像不存在一样。</p>
+<p>一条 SQL 的生命周期，从来不止&quot;发给数据库&quot;到&quot;返回结果&quot;这么短。中间每一个你以为透明的层，都有资格让它在最后一米摔一跤——而我们要做的，是别被那份最漂亮的证词带偏，把指纹一枚一枚捡起来。</p>
+<p>案件告破。收起放大镜，等下一间密室。</p>
+]]></content>
+      <categories>
+        <category>编程</category>
+        <category>数据库</category>
+      </categories>
+      <tags>
+        <tag>工作记录</tag>
+        <tag>排障</tag>
+        <tag>SQL</tag>
+        <tag>MyBatis</tag>
+        <tag>ShardingSphere</tag>
+      </tags>
+  </entry>
 </search>
