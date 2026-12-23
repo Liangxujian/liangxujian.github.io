@@ -311,7 +311,6 @@
   function renderHome() {
     var totalQ = CHAPTERS.reduce(function (s, c) { return s + c.questions.length; }, 0);
     var dayList = CHAPTERS.filter(function (c) { return c.kind === 'day'; });
-    var draftList = CHAPTERS.filter(function (c) { return c.group === 'daily' && c.kind !== 'day'; });
     var chapterList = CHAPTERS.filter(function (c) { return c.group !== 'daily' && c.kind !== 'day'; });
     var practiced = CHAPTERS.filter(function (c) { return records[c.id]; });
     var dayDone = dayList.filter(function (c) { return records[c.id]; }).length;
@@ -325,14 +324,13 @@
 
     el.homeStats.innerHTML = [
       dayList.length ? '<span class="stat-chip">每日一练 <b>' + dayDone + '</b> / ' + dayList.length + ' 天</span>' : '',
-      '<span class="stat-chip">章节 <b>' + (chapterList.length + draftList.length) + '</b></span>',
+      '<span class="stat-chip">章节 <b>' + chapterList.length + '</b></span>',
       '<span class="stat-chip">题目 <b>' + totalQ + '</b></span>',
       practiced.length ? '<span class="stat-chip">平均正确率 <b>' + pct(avg) + '</b></span>' : ''
     ].join('');
 
     var groups = [
-      { key: 'day', label: '每日一练', desc: '一天一套，选择题 + 填空题', list: dayList },
-      { key: 'daily', label: '群里一练', desc: '', list: draftList },
+      { key: 'day', label: '每日一练', desc: '按日期升序 · 选择题 + 填空题', list: dayList },
       { key: 'chapter', label: '章节与套题', desc: '', list: chapterList }
     ];
 
@@ -357,18 +355,19 @@
       if (!index[key]) { index[key] = { key: key, list: [] }; months.push(index[key]); }
       index[key].list.push(c);
     });
-    var html = months.map(function (m, mi) {
-      return '<div class="month-block' + (mi > 0 ? ' folded' : '') + '">' +
-        '<div class="month-title">' + m.key + ' · ' + m.list.length + ' 天</div>' +
-        '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
-        '</div>';
-    }).join('');
-
+    /* 升序排列：默认只展开最近的一个月，更早的月份折叠，展开按钮放在最上面 */
+    var html = '';
     if (months.length > 1) {
       html += '<button class="month-more" type="button" data-more="day">' +
         '展开更早的 ' + (months.length - 1) + ' 个月' +
         '</button>';
     }
+    html += months.map(function (m, mi) {
+      return '<div class="month-block' + (mi < months.length - 1 ? ' folded' : '') + '">' +
+        '<div class="month-title">' + m.key + ' · ' + m.list.length + ' 天</div>' +
+        '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
+        '</div>';
+    }).join('');
     return html;
   }
 
@@ -384,7 +383,9 @@
         (isDay ? '' : '<span class="cc-count">' + c.questions.length + ' 题</span>') +
       '</span>' +
       (isDay
-        ? '<span class="cc-sub">' + c.questions.length + ' 题 · 选择 ' + (c.questions.length - fillCount) + ' · 填空 ' + fillCount + '</span>'
+        ? '<span class="cc-sub">' + (c.tag
+            ? esc(c.tag) + ' · ' + c.questions.length + ' 题'
+            : c.questions.length + ' 题 · 选择 ' + (c.questions.length - fillCount) + ' · 填空 ' + fillCount) + '</span>'
         : (c.sub ? '<span class="cc-sub">' + esc(c.sub) + '</span>' : '')) +
       '<span class="cc-meta">' +
         '<span class="cc-time">' + (rec ? '上次 ' + fmtDate(rec.at) : '尚未练习') + '</span>' +
@@ -1015,7 +1016,20 @@
     ])
       .then(function (list) {
         var main = list[0], daily = list[1];
-        CHAPTERS = (daily.chapters || []).concat(main.chapters || []);
+        /* 群里一练（12.17 那批）本来就是「一天一题」，直接并进每日一练，统一按日期升序排 */
+        var chapters = (main.chapters || []).filter(function (c) { return c.group !== 'daily'; });
+        var drafts = (main.chapters || []).filter(function (c) { return c.group === 'daily'; });
+        drafts.forEach(function (c) {
+          c.kind = 'day';
+          c.group = 'day';
+          c.tag = c.sub || '群里一练';
+        });
+        var days = (daily.chapters || []).concat(drafts);
+        days.sort(function (a, b) {
+          var x = String(a.date || ''), y = String(b.date || '');
+          return x < y ? -1 : (x > y ? 1 : 0);
+        });
+        CHAPTERS = days.concat(chapters);
         if (!CHAPTERS.length) throw new Error('题库解析结果为空');
         renderHome();
       })
