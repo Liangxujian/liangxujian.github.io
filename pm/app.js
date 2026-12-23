@@ -355,20 +355,13 @@
       if (!index[key]) { index[key] = { key: key, list: [] }; months.push(index[key]); }
       index[key].list.push(c);
     });
-    /* 升序排列：默认只展开最近的一个月，更早的月份折叠，展开按钮放在最上面 */
-    var html = '';
-    if (months.length > 1) {
-      html += '<button class="month-more" type="button" data-more="day">' +
-        '展开更早的 ' + (months.length - 1) + ' 个月' +
-        '</button>';
-    }
-    html += months.map(function (m, mi) {
-      return '<div class="month-block' + (mi < months.length - 1 ? ' folded' : '') + '">' +
+    /* 全部按月平铺，不折叠 */
+    return months.map(function (m) {
+      return '<div class="month-block">' +
         '<div class="month-title">' + m.key + ' · ' + m.list.length + ' 天</div>' +
         '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
         '</div>';
     }).join('');
-    return html;
   }
 
   function chapterCard(c) {
@@ -525,7 +518,6 @@
       var cls = 'blank' + (res ? (ok ? ' ok' : ' bad') : '');
 
       html += '<span class="' + cls + '">' +
-        '<span class="blank-no">' + (k + 1) + '</span>' +
         '<input class="blank-input" type="text" data-blank="' + k + '" value="' + esc(val) + '"' +
           ' aria-label="第 ' + (k + 1) + ' 空" enterkeyhint="done"' +
           (res ? ' readonly' : '') + ' autocomplete="off" autocapitalize="off" spellcheck="false">' +
@@ -563,15 +555,33 @@
       .filter(Boolean);
   }
 
+  /* 并列答案（多个空答案可以互换顺序）判分：
+     先按位置对，剩下的空再去匹配还没被占用的标准答案，内容对上就算对 */
   function judgeFill(q, given) {
-    var blankOk = [], all = true;
-    for (var k = 0; k < q.blanks.length; k++) {
-      var alts = answerAlts(q.blanks[k]);
-      var ok = alts.length > 0 && alts.indexOf(normAnswer(given[k])) > -1;
-      blankOk.push(ok);
-      if (!ok) all = false;
+    var n = q.blanks.length;
+    var blankOk = [], used = [], vals = [], altsList = [];
+    for (var k = 0; k < n; k++) {
+      vals[k] = normAnswer(given[k]);
+      altsList[k] = answerAlts(q.blanks[k]);
     }
-    return { blankOk: blankOk, correct: all && q.blanks.length > 0 };
+    for (k = 0; k < n; k++) {
+      if (vals[k] && altsList[k].indexOf(vals[k]) > -1) { blankOk[k] = true; used[k] = true; }
+      else blankOk[k] = false;
+    }
+    var moved = false;
+    for (k = 0; k < n; k++) {
+      if (blankOk[k]) continue;
+      for (var j = 0; j < n; j++) {
+        if (used[j]) continue;
+        if (vals[k] && altsList[j].indexOf(vals[k]) > -1) {
+          blankOk[k] = true; used[j] = true; moved = true;
+          break;
+        }
+      }
+    }
+    var all = n > 0;
+    for (k = 0; k < n; k++) { if (!blankOk[k]) all = false; }
+    return { blankOk: blankOk, correct: all, reordered: moved && all };
   }
 
   function renderExplain() {
@@ -589,17 +599,20 @@
       var okCount = 0;
       (res.blankOk || []).forEach(function (v) { if (v) okCount++; });
       var title = res.correct ? '全部填对' : (okCount ? '填对 ' + okCount + ' / ' + total + ' 空' : '回答错误');
+      var note = res.reordered
+        ? '本题 ' + total + ' 个空 · 顺序与参考答案不同，内容都对，按对计分'
+        : '本题 ' + total + ' 个空 · 填对 ' + okCount + ' 个（并列答案不分先后，内容对上就算对）';
 
       detail =
         '<div class="verdict ' + (res.correct ? 'ok' : 'bad') + '">' +
           '<div class="verdict-icon">' + (res.correct ? '✓' : '✕') + '</div>' +
           '<div class="verdict-text">' +
             '<strong>' + title + '</strong>' +
-            '<span>本题 ' + total + ' 个空 · 填对 ' + okCount + ' 个（每个空都填对才算本题正确）</span>' +
+            '<span>' + note + '</span>' +
           '</div>' +
           '<span class="verdict-extra">已答 ' + doneCount() + ' / ' + state.chapter.questions.length + '</span>' +
         '</div>' +
-        '<div class="explain-title">参考答案</div>' +
+        '<div class="explain-title">逐空核对</div>' +
         '<div class="fill-answers">' +
           q.blanks.map(function (b, k) {
             var ok = res.blankOk ? !!res.blankOk[k] : false;
@@ -681,7 +694,8 @@
         type: 'fill',
         given: given.slice(0, q.blanks.length),
         blankOk: judge.blankOk,
-        correct: judge.correct
+        correct: judge.correct,
+        reordered: judge.reordered
       };
       delete state.fillPicks[i];
     } else {
