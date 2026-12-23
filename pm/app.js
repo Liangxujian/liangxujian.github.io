@@ -312,7 +312,7 @@
     var totalQ = CHAPTERS.reduce(function (s, c) { return s + c.questions.length; }, 0);
     var dayList = CHAPTERS.filter(function (c) { return c.kind === 'day'; });
     var draftList = CHAPTERS.filter(function (c) { return c.group === 'daily' && c.kind !== 'day'; });
-    var chapterList = CHAPTERS.filter(function (c) { return c.group !== 'daily'; });
+    var chapterList = CHAPTERS.filter(function (c) { return c.group !== 'daily' && c.kind !== 'day'; });
     var practiced = CHAPTERS.filter(function (c) { return records[c.id]; });
     var dayDone = dayList.filter(function (c) { return records[c.id]; }).length;
     var avg = 0;
@@ -325,7 +325,7 @@
 
     el.homeStats.innerHTML = [
       dayList.length ? '<span class="stat-chip">每日一练 <b>' + dayDone + '</b> / ' + dayList.length + ' 天</span>' : '',
-      '<span class="stat-chip">章节 <b>' + (CHAPTERS.length - dayList.length) + '</b></span>',
+      '<span class="stat-chip">章节 <b>' + (chapterList.length + draftList.length) + '</b></span>',
       '<span class="stat-chip">题目 <b>' + totalQ + '</b></span>',
       practiced.length ? '<span class="stat-chip">平均正确率 <b>' + pct(avg) + '</b></span>' : ''
     ].join('');
@@ -358,9 +358,8 @@
       index[key].list.push(c);
     });
     var html = months.map(function (m, mi) {
-      var parts = m.key.split('-');
       return '<div class="month-block' + (mi > 0 ? ' folded' : '') + '">' +
-        '<div class="month-title">' + parts[0] + ' 年 ' + Number(parts[1]) + ' 月 · ' + m.list.length + ' 天</div>' +
+        '<div class="month-title">' + m.key + ' · ' + m.list.length + ' 天</div>' +
         '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
         '</div>';
     }).join('');
@@ -386,7 +385,7 @@
       '</span>' +
       (isDay
         ? '<span class="cc-sub">' + c.questions.length + ' 题 · 选择 ' + (c.questions.length - fillCount) + ' · 填空 ' + fillCount + '</span>'
-        : '') +
+        : (c.sub ? '<span class="cc-sub">' + esc(c.sub) + '</span>' : '')) +
       '<span class="cc-meta">' +
         '<span class="cc-time">' + (rec ? '上次 ' + fmtDate(rec.at) : '尚未练习') + '</span>' +
         (rec

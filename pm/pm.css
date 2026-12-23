@@ -2164,3 +2164,14 @@ body:has(#pmApp) .float_btns {
 #pmApp .q-scroll { display: flex; flex-direction: column; }
 
 #pmApp .q-inner { margin-top: auto; margin-bottom: auto; width: 100%; }
+
+/* 群里一练：标题是 yyyy-MM-dd，原分组名做副行 */
+#pmApp .group-daily .chapter-card { gap: 7px; }
+
+#pmApp .group-daily .cc-name {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+#pmApp .group-daily .cc-sub { white-space: nowrap; }

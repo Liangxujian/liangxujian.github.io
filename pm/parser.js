@@ -146,6 +146,19 @@
 
     var chapters = [], skipped = [];
 
+    /* 群里一练的标题形如「12.17日群里简单一练」，本身不带年份：
+       这一系列从 2025 年 12 月开始一路做到次年，月份一旦变小就进一年 */
+    var draftYear = 2025, draftPrevMonth = 0;
+    function draftDate(t) {
+      var m = t.match(/^(\d{1,2})\.(\d{1,2})\s*日/);
+      if (!m) return null;
+      var mo = Number(m[1]), dy = Number(m[2]);
+      if (mo < 1 || mo > 12 || dy < 1 || dy > 31) return null;
+      if (draftPrevMonth && mo < draftPrevMonth) draftYear += 1;
+      draftPrevMonth = mo;
+      return draftYear + '-' + ('0' + mo).slice(-2) + '-' + ('0' + dy).slice(-2);
+    }
+
     sections.forEach(function (sec) {
       var questions = [];
       sec.blocks.forEach(function (b) {
@@ -158,9 +171,13 @@
 
       questions.forEach(function (q, idx) { q.no = idx + 1; });
 
+      var date = draftDate(title);
+
       chapters.push({
         id: hashId(title),
-        title: title,
+        title: date || title,
+        sub: date ? title.replace(/^\d{1,2}\.\d{1,2}\s*日\s*/, '').trim() : '',
+        date: date || '',
         group: (/群|每日/.test(title) ? 'daily' : 'chapter'),
         questions: questions
       });
@@ -327,7 +344,7 @@
       if (m) {
         cur = {
           key: m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2),
-          label: Number(m[2]) + '月' + Number(m[3]) + '日',
+          label: m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2),
           lines: []
         };
         days.push(cur);
