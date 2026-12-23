@@ -7,14 +7,17 @@
 
   var CHAPTERS = [];
   var SOURCE_MD = 'data/questions.txt';
+  var SOURCE_DAILY = 'data/daily.txt';
   var LS_KEY = 'pm98_records_v1';
+  var BLANK_SPLIT_RE = /（\s*）|\(\s*\)/;
 
   /* ---------------- 状态 ---------------- */
   var state = {
     chapter: null,
     index: 0,
-    picks: {},     // 已选未提交：题序 -> 选项
-    results: {},   // 已提交：题序 -> {choice, correct}
+    picks: {},     // 选择题已选未提交：题序 -> 选项
+    fillPicks: {}, // 填空题已填未提交：题序 -> [空1, 空2, ...]
+    results: {},   // 已提交：题序 -> {choice|given, correct}
     elapsed: 0,    // 毫秒
     finished: false
   };
@@ -307,7 +310,11 @@
 
   function renderHome() {
     var totalQ = CHAPTERS.reduce(function (s, c) { return s + c.questions.length; }, 0);
+    var dayList = CHAPTERS.filter(function (c) { return c.kind === 'day'; });
+    var draftList = CHAPTERS.filter(function (c) { return c.group === 'daily' && c.kind !== 'day'; });
+    var chapterList = CHAPTERS.filter(function (c) { return c.group !== 'daily'; });
     var practiced = CHAPTERS.filter(function (c) { return records[c.id]; });
+    var dayDone = dayList.filter(function (c) { return records[c.id]; }).length;
     var avg = 0;
     if (practiced.length) {
       avg = practiced.reduce(function (s, c) {
@@ -317,37 +324,62 @@
     }
 
     el.homeStats.innerHTML = [
-      '<span class="stat-chip">章节 <b>' + CHAPTERS.length + '</b></span>',
+      dayList.length ? '<span class="stat-chip">每日一练 <b>' + dayDone + '</b> / ' + dayList.length + ' 天</span>' : '',
+      '<span class="stat-chip">章节 <b>' + (CHAPTERS.length - dayList.length) + '</b></span>',
       '<span class="stat-chip">题目 <b>' + totalQ + '</b></span>',
-      '<span class="stat-chip">已练 <b>' + practiced.length + '</b> / ' + CHAPTERS.length + '</span>',
       practiced.length ? '<span class="stat-chip">平均正确率 <b>' + pct(avg) + '</b></span>' : ''
     ].join('');
 
     var groups = [
-      { key: 'daily', label: '每日一练', list: CHAPTERS.filter(function (c) { return c.group === 'daily'; }) },
-      { key: 'chapter', label: '章节与套题', list: CHAPTERS.filter(function (c) { return c.group !== 'daily'; }) }
+      { key: 'day', label: '每日一练', desc: '一天一套，选择题 + 填空题', list: dayList },
+      { key: 'daily', label: '群里一练', desc: '', list: draftList },
+      { key: 'chapter', label: '章节与套题', desc: '', list: chapterList }
     ];
 
     var html = '';
     groups.forEach(function (g) {
       if (!g.list.length) return;
       html += '<section class="group group-' + g.key + '">' +
-        '<h2 class="group-title">' + g.label + ' · ' + g.list.length + '</h2>' +
-        '<div class="chapter-grid">' + g.list.map(chapterCard).join('') + '</div>' +
+        '<h2 class="group-title">' + g.label + ' · ' + g.list.length +
+          (g.desc ? '<span class="group-desc">' + g.desc + '</span>' : '') +
+        '</h2>' +
+        (g.key === 'day' ? renderDayMonths(g.list) : '<div class="chapter-grid">' + g.list.map(chapterCard).join('') + '</div>') +
         '</section>';
     });
     el.chapterGroups.innerHTML = html;
+  }
+
+  /* 114 天摊开太长，按月分块，最近的在最上面 */
+  function renderDayMonths(list) {
+    var months = [], index = {};
+    list.forEach(function (c) {
+      var key = String(c.date || '').slice(0, 7);
+      if (!index[key]) { index[key] = { key: key, list: [] }; months.push(index[key]); }
+      index[key].list.push(c);
+    });
+    return months.map(function (m) {
+      var parts = m.key.split('-');
+      return '<div class="month-block">' +
+        '<div class="month-title">' + parts[0] + ' 年 ' + Number(parts[1]) + ' 月</div>' +
+        '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
+        '</div>';
+    }).join('');
   }
 
   function chapterCard(c) {
     var rec = records[c.id];
     var acc = rec ? Math.max(0, Math.min(1, Number(rec.accuracy) || 0)) : 0;
     var low = !!rec && acc < 0.6;
-    return '<button class="chapter-card' + (low ? ' low' : '') + '" type="button" data-id="' + c.id + '">' +
+    var isDay = c.kind === 'day';
+    var fillCount = isDay ? c.questions.filter(function (q) { return q.type === 'fill'; }).length : 0;
+    return '<button class="chapter-card' + (low ? ' low' : '') + (isDay ? ' day-card' : '') + '" type="button" data-id="' + c.id + '">' +
       '<span class="cc-head">' +
         '<span class="cc-name">' + esc(c.title) + '</span>' +
-        '<span class="cc-count">' + c.questions.length + ' 题</span>' +
+        (isDay ? '' : '<span class="cc-count">' + c.questions.length + ' 题</span>') +
       '</span>' +
+      (isDay
+        ? '<span class="cc-sub">' + c.questions.length + ' 题 · 选择 ' + (c.questions.length - fillCount) + ' · 填空 ' + fillCount + '</span>'
+        : '') +
       '<span class="cc-meta">' +
         '<span class="cc-time">' + (rec ? '上次 ' + fmtDate(rec.at) : '尚未练习') + '</span>' +
         (rec
@@ -379,6 +411,7 @@
     state.chapter = ch;
     state.index = 0;
     state.picks = {};
+    state.fillPicks = {};
     state.results = {};
     state.elapsed = 0;
     state.finished = false;
@@ -387,8 +420,8 @@
     document.body.classList.add('quiz-mode');
     el.viewHome.hidden = true;
     el.viewQuiz.hidden = false;
-    el.quizChapter.textContent = ch.title;
-    el.quizChapter.title = ch.title;
+    el.quizChapter.textContent = ch.kind === 'day' ? '每日一练 · ' + ch.title : ch.title;
+    el.quizChapter.title = el.quizChapter.textContent;
 
     renderQuestion();
     startTimer();
@@ -413,6 +446,7 @@
     var i = state.index;
     var q = ch.questions[i];
     var res = state.results[i];
+    var isFill = q.type === 'fill';
     var pick = res ? res.choice : state.picks[i];
 
     el.qNo.textContent = '第 ' + (i + 1) + ' / ' + ch.questions.length + ' 题';
@@ -427,31 +461,37 @@
       el.qTag.textContent = '';
     }
 
-    el.qStem.innerHTML = mdToHtml(q.stem);
+    if (isFill) {
+      renderFillStem(q, res);
+      el.qOptions.innerHTML = '';
+      el.qOptions.hidden = true;
+    } else {
+      el.qOptions.hidden = false;
+      el.qStem.innerHTML = mdToHtml(q.stem);
+      el.qOptions.innerHTML = q.options.map(function (o) {
+        var cls = 'opt';
+        var mark = '';
+        var disabled = false;
+        var isPick = pick === o.key;
 
-    el.qOptions.innerHTML = q.options.map(function (o) {
-      var cls = 'opt';
-      var mark = '';
-      var disabled = false;
-      var isPick = pick === o.key;
+        if (res) {
+          disabled = true;
+          cls += ' locked';
+          if (o.key === q.answer) { cls += ' correct'; mark = '✓'; }
+          else if (isPick) { cls += ' wrong'; mark = '✕'; }
+          else { cls += ' muted'; }
+        } else if (isPick) {
+          cls += ' selected';
+        }
 
-      if (res) {
-        disabled = true;
-        cls += ' locked';
-        if (o.key === q.answer) { cls += ' correct'; mark = '✓'; }
-        else if (isPick) { cls += ' wrong'; mark = '✕'; }
-        else { cls += ' muted'; }
-      } else if (isPick) {
-        cls += ' selected';
-      }
-
-      return '<button type="button" class="' + cls + '" data-key="' + o.key + '"' +
-        (disabled ? ' disabled' : '') + '>' +
-        '<span class="opt-mark">' + mark + '</span>' +
-        '<span class="opt-key">' + esc(o.key) + '</span>' +
-        '<span class="opt-text">' + inlineMd(o.text).replace(/\n/g, '<br>') + '</span>' +
-        '</button>';
-    }).join('');
+        return '<button type="button" class="' + cls + '" data-key="' + o.key + '"' +
+          (disabled ? ' disabled' : '') + '>' +
+          '<span class="opt-mark">' + mark + '</span>' +
+          '<span class="opt-key">' + esc(o.key) + '</span>' +
+          '<span class="opt-text">' + inlineMd(o.text).replace(/\n/g, '<br>') + '</span>' +
+          '</button>';
+      }).join('');
+    }
 
     bindZoom(el.qStem);
     bindZoom(el.qOptions);
@@ -459,6 +499,71 @@
     renderExplain();
     updateActions();
     updateProgress();
+  }
+
+  /* ---------------- 填空题 ---------------- */
+
+  /* 题干里的空括号就是输入位，逐空塞一个文本框 */
+  function renderFillStem(q, res) {
+    var given = res ? (res.given || []) : (state.fillPicks[state.index] || []);
+    var segs = String(q.stem).split(BLANK_SPLIT_RE);
+    var html = '';
+
+    segs.forEach(function (seg, k) {
+      if (seg) html += inlineBlock(seg);
+      if (k >= segs.length - 1) return;
+
+      var val = given[k] || '';
+      var ok = res && res.blankOk ? !!res.blankOk[k] : false;
+      var cls = 'blank' + (res ? (ok ? ' ok' : ' bad') : '');
+
+      html += '<span class="' + cls + '">' +
+        '<span class="blank-no">' + (k + 1) + '</span>' +
+        '<input class="blank-input" type="text" data-blank="' + k + '" value="' + esc(val) + '"' +
+          (res ? ' readonly' : '') + ' autocomplete="off" autocapitalize="off" spellcheck="false">' +
+        (res ? '<i class="blank-mark">' + (ok ? '✓' : '✕') + '</i>' : '') +
+        '</span>';
+
+      if (res && !ok) {
+        html += '<span class="blank-answer">' + esc(q.blanks[k] || '—') + '</span>';
+      }
+    });
+
+    el.qStem.innerHTML = '<div class="fill-stem">' + html + '</div>';
+  }
+
+  function focusBlank(k) {
+    var node = el.qStem.querySelector('.blank-input[data-blank="' + k + '"]');
+    if (node) node.focus();
+  }
+
+  function inlineBlock(s) {
+    return inlineMd(s).replace(/\n+/g, '<br>');
+  }
+
+  function normAnswer(s) {
+    return String(s == null ? '' : s)
+      .replace(/\s+/g, '')
+      .replace(/[，。；：、,.;:!！？?“”"'‘’（）()【】\[\]《》·\-—…~～]/g, '')
+      .toLowerCase();
+  }
+
+  /* 一个空可能有多种写法：用 | 或“或”分隔 */
+  function answerAlts(ans) {
+    return String(ans || '').split(/[|｜]|\s*或\s*/)
+      .map(normAnswer)
+      .filter(Boolean);
+  }
+
+  function judgeFill(q, given) {
+    var blankOk = [], all = true;
+    for (var k = 0; k < q.blanks.length; k++) {
+      var alts = answerAlts(q.blanks[k]);
+      var ok = alts.length > 0 && alts.indexOf(normAnswer(given[k])) > -1;
+      blankOk.push(ok);
+      if (!ok) all = false;
+    }
+    return { blankOk: blankOk, correct: all && q.blanks.length > 0 };
   }
 
   function renderExplain() {
@@ -469,20 +574,54 @@
       return;
     }
     var q = currentQuestion();
-    var body = q.explain ? mdToHtml(q.explain) : '<p class="muted">本题暂无解析。</p>';
+    var detail = '';
 
-    el.explainBody.innerHTML =
-      '<div class="verdict ' + (res.correct ? 'ok' : 'bad') + '">' +
-        '<div class="verdict-icon">' + (res.correct ? '✓' : '✕') + '</div>' +
-        '<div class="verdict-text">' +
-          '<strong>' + (res.correct ? '回答正确' : '回答错误') + '</strong>' +
-          '<span>你的选择 ' + esc(res.choice) + ' · 正确答案 ' + esc(q.answer) + '</span>' +
+    if (q.type === 'fill') {
+      var total = q.blanks.length;
+      var okCount = 0;
+      (res.blankOk || []).forEach(function (v) { if (v) okCount++; });
+      var title = res.correct ? '全部填对' : (okCount ? '填对 ' + okCount + ' / ' + total + ' 空' : '回答错误');
+
+      detail =
+        '<div class="verdict ' + (res.correct ? 'ok' : 'bad') + '">' +
+          '<div class="verdict-icon">' + (res.correct ? '✓' : '✕') + '</div>' +
+          '<div class="verdict-text">' +
+            '<strong>' + title + '</strong>' +
+            '<span>本题 ' + total + ' 个空 · 填对 ' + okCount + ' 个（每个空都填对才算本题正确）</span>' +
+          '</div>' +
+          '<span class="verdict-extra">已答 ' + doneCount() + ' / ' + state.chapter.questions.length + '</span>' +
         '</div>' +
-        '<span class="verdict-extra">已答 ' + doneCount() + ' / ' + state.chapter.questions.length + '</span>' +
-      '</div>' +
-      '<div class="explain-title">答案解析</div>' +
-      '<div class="md">' + body + '</div>';
+        '<div class="explain-title">参考答案</div>' +
+        '<div class="fill-answers">' +
+          q.blanks.map(function (b, k) {
+            var ok = res.blankOk ? !!res.blankOk[k] : false;
+            return '<div class="fa-row ' + (ok ? 'ok' : 'bad') + '">' +
+              '<span class="fa-no">' + (k + 1) + '</span>' +
+              '<span class="fa-mine">' + esc((res.given || [])[k] || '') + '</span>' +
+              '<span class="fa-flag">' + (ok ? '✓' : '✕') + '</span>' +
+              (ok ? '' : '<span class="fa-right">' + esc(b || '—') + '</span>') +
+              '</div>';
+          }).join('') +
+        '</div>' +
+        (q.answerText
+          ? '<div class="explain-title">原题答案</div><div class="md"><p>' + inlineBlock(q.answerText) + '</p></div>'
+          : '') +
+        (q.explain ? '<div class="md">' + mdToHtml(q.explain) + '</div>' : '');
+    } else {
+      detail =
+        '<div class="verdict ' + (res.correct ? 'ok' : 'bad') + '">' +
+          '<div class="verdict-icon">' + (res.correct ? '✓' : '✕') + '</div>' +
+          '<div class="verdict-text">' +
+            '<strong>' + (res.correct ? '回答正确' : '回答错误') + '</strong>' +
+            '<span>你的选择 ' + esc(res.choice) + ' · 正确答案 ' + esc(q.answer) + '</span>' +
+          '</div>' +
+          '<span class="verdict-extra">已答 ' + doneCount() + ' / ' + state.chapter.questions.length + '</span>' +
+        '</div>' +
+        '<div class="explain-title">答案解析</div>' +
+        '<div class="md">' + (q.explain ? mdToHtml(q.explain) : '<p class="muted">本题暂无解析。</p>') + '</div>';
+    }
 
+    el.explainBody.innerHTML = detail;
     el.explain.hidden = false;
     el.explain.scrollTop = 0;
     bindZoom(el.explainBody);
@@ -518,17 +657,37 @@
   function submit() {
     var i = state.index;
     if (state.results[i]) return;
-    var pick = state.picks[i];
-    if (!pick) { toast('请先选择一个答案'); return; }
-
     var q = currentQuestion();
-    state.results[i] = { choice: pick, correct: pick === q.answer };
-    delete state.picks[i];
+
+    if (q.type === 'fill') {
+      var given = state.fillPicks[i] || [];
+      for (var k = 0; k < q.blanks.length; k++) {
+        if (!String(given[k] || '').trim()) {
+          toast('还有空没填，先补充完整');
+          focusBlank(k);
+          return;
+        }
+      }
+      var judge = judgeFill(q, given);
+      state.results[i] = {
+        type: 'fill',
+        given: given.slice(0, q.blanks.length),
+        blankOk: judge.blankOk,
+        correct: judge.correct
+      };
+      delete state.fillPicks[i];
+    } else {
+      var pick = state.picks[i];
+      if (!pick) { toast('请先选择一个答案'); return; }
+      state.results[i] = { type: 'choice', choice: pick, correct: pick === q.answer };
+      delete state.picks[i];
+    }
 
     renderQuestion();
     updateProgress();
 
-    var node = el.qOptions.querySelector('.opt.correct, .opt.wrong');
+    var node = el.qOptions.querySelector('.opt.correct, .opt.wrong') ||
+      el.qStem.querySelector('.blank.bad, .blank.ok');
     if (node && node.scrollIntoView) {
       try { node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { }
     }
@@ -728,6 +887,16 @@
     selectOption(opt.dataset.key);
   });
 
+  /* 填空题：边输入边存，切题不丢 */
+  el.qStem.addEventListener('input', function (e) {
+    var input = e.target;
+    if (!input || !input.classList || !input.classList.contains('blank-input')) return;
+    var i = state.index;
+    if (state.results[i] || !state.chapter) return;
+    var arr = state.fillPicks[i] || (state.fillPicks[i] = []);
+    arr[Number(input.dataset.blank)] = input.value;
+  });
+
   el.btnPrev.addEventListener('click', function () {
     if (state.index > 0) jumpTo(state.index - 1);
   });
@@ -765,6 +934,17 @@
     }
     if (anyModalOpen() || el.viewQuiz.hidden) return;
 
+    /* 正在填空：只保留 Enter 提交，别让字母键抢走输入 */
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!state.results[state.index]) submit();
+        else if (state.index < state.chapter.questions.length - 1) jumpTo(state.index + 1);
+      }
+      return;
+    }
+
     var k = String(e.key || '').toUpperCase();
     var map = { '1': 'A', '2': 'B', '3': 'C', '4': 'D' };
     if (map[k]) { e.preventDefault(); selectOption(map[k]); return; }
@@ -801,18 +981,27 @@
       '</div>';
   }
 
+  function fetchText(url) {
+    return fetch(url, { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error(url + ' → HTTP ' + res.status);
+      return res.text();
+    });
+  }
+
   function boot() {
     // 加载中占位
     el.chapterGroups.innerHTML = '<div class="loading">正在解析题库…</div>';
 
-    fetch(SOURCE_MD, { cache: 'no-cache' })
-      .then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.text();
-      })
-      .then(function (text) {
-        var data = window.QuizParser.parse(text);
-        CHAPTERS = data.chapters || [];
+    /* 两份题库各自解析：错题集（选择） + 每日一练（选择 + 填空） */
+    Promise.all([
+      fetchText(SOURCE_MD).then(function (t) { return window.QuizParser.parse(t); }),
+      fetchText(SOURCE_DAILY)
+        .then(function (t) { return window.QuizParser.parseDaily(t); })
+        .catch(function () { return { chapters: [] }; })
+    ])
+      .then(function (list) {
+        var main = list[0], daily = list[1];
+        CHAPTERS = (daily.chapters || []).concat(main.chapters || []);
         if (!CHAPTERS.length) throw new Error('题库解析结果为空');
         renderHome();
       })
