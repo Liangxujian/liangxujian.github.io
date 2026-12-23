@@ -2133,3 +2133,29 @@ body:has(#pmApp) .float_btns {
 }
 
 #pmApp .day-card .cc-sub { white-space: nowrap; }
+
+/* 月份折叠：默认只展开最近一个月 */
+#pmApp .month-block.folded { display: none; }
+
+#pmApp .group-day.expanded .month-block.folded { display: block; }
+
+#pmApp .month-more {
+  display: block;
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 11px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 88%, #fff);
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+
+#pmApp .month-more:hover {
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 30%, transparent);
+}

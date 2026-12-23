@@ -349,7 +349,7 @@
     el.chapterGroups.innerHTML = html;
   }
 
-  /* 114 天摊开太长，按月分块，最近的在最上面 */
+  /* 114 天摊开太长，按月分块；默认只展开最近的月份，其余折叠 */
   function renderDayMonths(list) {
     var months = [], index = {};
     list.forEach(function (c) {
@@ -357,13 +357,20 @@
       if (!index[key]) { index[key] = { key: key, list: [] }; months.push(index[key]); }
       index[key].list.push(c);
     });
-    return months.map(function (m) {
+    var html = months.map(function (m, mi) {
       var parts = m.key.split('-');
-      return '<div class="month-block">' +
-        '<div class="month-title">' + parts[0] + ' 年 ' + Number(parts[1]) + ' 月</div>' +
+      return '<div class="month-block' + (mi > 0 ? ' folded' : '') + '">' +
+        '<div class="month-title">' + parts[0] + ' 年 ' + Number(parts[1]) + ' 月 · ' + m.list.length + ' 天</div>' +
         '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
         '</div>';
     }).join('');
+
+    if (months.length > 1) {
+      html += '<button class="month-more" type="button" data-more="day">' +
+        '展开更早的 ' + (months.length - 1) + ' 个月' +
+        '</button>';
+    }
+    return html;
   }
 
   function chapterCard(c) {
@@ -520,6 +527,7 @@
       html += '<span class="' + cls + '">' +
         '<span class="blank-no">' + (k + 1) + '</span>' +
         '<input class="blank-input" type="text" data-blank="' + k + '" value="' + esc(val) + '"' +
+          ' aria-label="第 ' + (k + 1) + ' 空" enterkeyhint="done"' +
           (res ? ' readonly' : '') + ' autocomplete="off" autocapitalize="off" spellcheck="false">' +
         (res ? '<i class="blank-mark">' + (ok ? '✓' : '✕') + '</i>' : '') +
         '</span>';
@@ -874,6 +882,13 @@
      ============================================================ */
 
   el.chapterGroups.addEventListener('click', function (e) {
+    var more = e.target.closest('[data-more]');
+    if (more) {
+      var sec = more.closest('.group');
+      if (sec) sec.classList.add('expanded');
+      more.remove();
+      return;
+    }
     var card = e.target.closest('.chapter-card');
     if (card && card.dataset.id) startChapter(card.dataset.id);
   });
