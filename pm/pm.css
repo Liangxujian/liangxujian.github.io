@@ -2159,3 +2159,8 @@ body:has(#pmApp) .float_btns {
   background: var(--brand-soft);
   border-color: color-mix(in srgb, var(--brand) 30%, transparent);
 }
+
+/* 题干较短时垂直居中，避免大片空白（超长内容仍可正常滚动） */
+#pmApp .q-scroll { display: flex; flex-direction: column; }
+
+#pmApp .q-inner { margin-top: auto; margin-bottom: auto; width: 100%; }
