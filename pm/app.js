@@ -10,6 +10,7 @@
   var SOURCE_DAILY = 'data/daily.txt';
   var LS_KEY = 'pm98_records_v1';
   var FAV_KEY = 'pm98_favs_v1';
+  var ANS_KEY = 'pm98_answers_v1';
   var THEME_KEY = 'pm98-theme';
   var BLANK_SPLIT_RE = /（\s*）|\(\s*\)/;
 
@@ -21,11 +22,15 @@
     fillPicks: {}, // 填空题已填未提交：题序 -> [空1, 空2, ...]
     results: {},   // 已提交：题序 -> {choice|given, correct}
     elapsed: 0,    // 毫秒
-    finished: false
+    finished: false,
+    mode: 'exam',  // exam：正常做题 / review：只读回看
+    reviewHasMine: false, // 回看时是否回放了上一次的真实作答
+    reviewMine: null      // 上一次的逐题作答 { 题序: result }
   };
 
   var records = loadRecords();
   var favs = loadFavs();
+  var answers = loadAnswers();
 
   /* ---------------- DOM ---------------- */
   var el = {
@@ -43,8 +48,6 @@
     btnFavClear: document.getElementById('btnFavClear'),
     btnFav: document.getElementById('btnFav'),
     favBtnLabel: document.getElementById('favBtnLabel'),
-    btnTheme: document.getElementById('btnTheme'),
-    btnThemeQuiz: document.getElementById('btnThemeQuiz'),
     quizChapter: document.getElementById('quizChapter'),
     headBar: document.getElementById('headBar'),
     cardBadge: document.getElementById('cardBadge'),
@@ -61,6 +64,7 @@
     timer: document.getElementById('timer'),
     timerText: document.getElementById('timerText'),
     timerFlag: document.getElementById('timerFlag'),
+    reviewNote: document.getElementById('reviewNote'),
     btnPrev: document.getElementById('btnPrev'),
     btnNext: document.getElementById('btnNext'),
     btnSubmit: document.getElementById('btnSubmit'),
@@ -75,10 +79,17 @@
     resultTitle: document.getElementById('resultTitle'),
     resultSub: document.getElementById('resultSub'),
     ringFg: document.getElementById('ringFg'),
+    btnExport: document.getElementById('btnExport'),
+    btnImport: document.getElementById('btnImport'),
+    importFile: document.getElementById('importFile'),
+    modalImport: document.getElementById('modalImport'),
+    importInfo: document.getElementById('importInfo'),
+    btnImportOk: document.getElementById('btnImportOk'),
+    btnImportCancel: document.getElementById('btnImportCancel'),
     toast: document.getElementById('toast')
   };
 
-  var modals = { card: el.modalCard, confirm: el.modalConfirm, result: el.modalResult };
+  var modals = { card: el.modalCard, confirm: el.modalConfirm, result: el.modalResult, import: el.modalImport };
 
   /* ============================================================
      工具函数
@@ -139,16 +150,44 @@
     return document.documentElement.getAttribute('data-theme') === 'dark';
   }
 
-  function renderThemeBtn() {
-    var icon = isDark() ? '☀️' : '🌙';
-    var tip = isDark() ? '切到浅色（T）' : '切到深色（T）';
-    [el.btnTheme, el.btnThemeQuiz].forEach(function (b) {
-      if (!b) return;
-      b.textContent = icon;
-      b.title = tip;
-      b.setAttribute('aria-label', tip);
-      b.setAttribute('aria-pressed', isDark() ? 'true' : 'false');
+  /* 站点在 .float_btns 里自带一个 #todark（切的是 body.darkmode）。
+     本站点这套是 pm 自己的 data-theme，所以把它按同款 .todark 节点换掉：
+     样式、位置（右下悬浮）、hover 全沿用分类/标签页那一套，只把点击接到本页主题上。 */
+  function mountThemeBtn() {
+    if (el.btnTheme) return;
+    var wrap = document.querySelector('.float_btns');
+    /* .float_btns 在 </main> 之后，比 app.js 晚解析，没拿到就等 DOM 就绪再挂 */
+    if (!wrap) {
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountThemeBtn);
+      return;
+    }
+    var old = document.getElementById('todark');
+    if (old) old.style.display = 'none';
+    var b = document.createElement('div');
+    b.className = 'todark';
+    b.id = 'pmThemeBtn';
+    b.setAttribute('role', 'button');
+    b.setAttribute('tabindex', '0');
+    b.addEventListener('click', function () { toggleTheme(); });
+    b.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
+        ev.preventDefault();
+        toggleTheme();
+      }
     });
+    wrap.appendChild(b);
+    el.btnTheme = b;
+    renderThemeBtn();
+  }
+
+  function renderThemeBtn() {
+    if (!el.btnTheme) return;
+    var dark = isDark();
+    var tip = dark ? '切到浅色（T）' : '切到深色（T）';
+    el.btnTheme.innerHTML = dark ? '<i class="ri-sun-line"></i>' : '<i class="ri-moon-line"></i>';
+    el.btnTheme.title = tip;
+    el.btnTheme.setAttribute('aria-label', tip);
+    el.btnTheme.setAttribute('aria-pressed', dark ? 'true' : 'false');
   }
 
   function setTheme(dark) {
@@ -177,6 +216,20 @@
     try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) { /* 同上 */ }
   }
 
+  /* ---------------- 逐题作答（交卷时整体存一份，供「回看答题」回放） ---------------- */
+
+  function loadAnswers() {
+    try {
+      var raw = localStorage.getItem(ANS_KEY);
+      var obj = raw ? JSON.parse(raw) : null;
+      return (obj && typeof obj === 'object') ? obj : {};
+    } catch (e) { return {}; }
+  }
+
+  function persistAnswers() {
+    try { localStorage.setItem(ANS_KEY, JSON.stringify(answers)); } catch (e) { /* 同上 */ }
+  }
+
   function qKey(ch, i) { return ch.id + '#' + i; }
 
   function favTotal() { return Object.keys(favs).length; }
@@ -194,6 +247,96 @@
       if (CHAPTERS[k].id === id) return CHAPTERS[k];
     }
     return null;
+  }
+
+  /* ---------------- 进度导出 / 导入（纯本地 JSON，做题记录 + 逐题作答 + 收藏夹） ---------------- */
+
+  var pendingImport = null;
+
+  function stampNow() {
+    var d = new Date();
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+
+  function countKeys(o) { return o && typeof o === 'object' ? Object.keys(o).length : 0; }
+
+  function exportProgress() {
+    var payload = {
+      app: 'pm98',
+      v: 1,
+      at: Date.now(),
+      counts: {
+        chapters: countKeys(records),
+        answers: countKeys(answers),
+        favs: countKeys(favs)
+      },
+      records: records,
+      answers: answers,
+      favs: favs
+    };
+    var text = JSON.stringify(payload, null, 2);
+    var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'pm98-progress-' + stampNow() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    toast('已导出 ' + payload.counts.chapters + ' 章记录 · ' + payload.counts.favs + ' 题收藏');
+  }
+
+  function pickImportFile() {
+    if (!el.importFile) return;
+    el.importFile.value = '';
+    el.importFile.click();
+  }
+
+  function readImportFile(file) {
+    if (!file) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      var data = null;
+      try { data = JSON.parse(String(fr.result)); } catch (e) { data = null; }
+      if (!data || typeof data !== 'object') { toast('这个文件不是有效的备份 JSON'); return; }
+      var has = (data.records && typeof data.records === 'object') ||
+        (data.answers && typeof data.answers === 'object') ||
+        (data.favs && typeof data.favs === 'object');
+      if (!has) { toast('文件里没有可导入的进度'); return; }
+
+      pendingImport = data;
+      var nr = countKeys(data.records);
+      var na = countKeys(data.answers);
+      var nf = countKeys(data.favs);
+      el.importInfo.innerHTML =
+        '这份备份里有 <b>' + nr + '</b> 章做题记录、<b>' + na + '</b> 章逐题作答、<b>' + nf + '</b> 题收藏。' +
+        '<br>导入会按章节覆盖：备份里有的章节替换当前记录，备份里没有的保持不动。';
+      openModal('import');
+    };
+    fr.onerror = function () { toast('读取文件失败，换一个再试'); };
+    fr.readAsText(file);
+  }
+
+  function applyImport() {
+    if (!pendingImport) return;
+    var p = pendingImport;
+    if (p.records && typeof p.records === 'object') {
+      Object.keys(p.records).forEach(function (k) { records[k] = p.records[k]; });
+      try { localStorage.setItem(LS_KEY, JSON.stringify(records)); } catch (e) { /* 忽略写入失败 */ }
+    }
+    if (p.answers && typeof p.answers === 'object') {
+      Object.keys(p.answers).forEach(function (k) { answers[k] = p.answers[k]; });
+      persistAnswers();
+    }
+    if (p.favs && typeof p.favs === 'object') {
+      Object.keys(p.favs).forEach(function (k) { favs[k] = p.favs[k]; });
+      persistFavs();
+    }
+    pendingImport = null;
+    closeModal('import');
+    renderHome();
+    toast('进度已导入');
   }
 
   /* 题库改动后可能有失效的收藏（章节/题号不存在），启动时清掉 */
@@ -473,7 +616,9 @@
     el.chapterGroups.innerHTML = html;
   }
 
-  /* 114 天摊开太长，按月分块；默认只展开最近的月份，其余折叠 */
+  /* 按月分块：默认全部展开，点月份标题整块收起/展开（当前会话内记住状态） */
+  var monthOpen = {};
+
   function renderDayMonths(list) {
     var months = [], index = {};
     list.forEach(function (c) {
@@ -481,11 +626,17 @@
       if (!index[key]) { index[key] = { key: key, list: [] }; months.push(index[key]); }
       index[key].list.push(c);
     });
-    /* 全部按月平铺，不折叠 */
     return months.map(function (m) {
-      return '<div class="month-block">' +
-        '<div class="month-title">' + m.key + ' · ' + m.list.length + ' 天</div>' +
-        '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
+      var open = monthOpen[m.key] !== false;
+      return '<div class="month-block' + (open ? '' : ' is-collapsed') + '" data-month="' + m.key + '">' +
+        '<button class="month-title" type="button" aria-expanded="' + (open ? 'true' : 'false') + '"' +
+          ' aria-controls="month-' + m.key + '">' +
+          '<svg class="mt-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>' +
+          '<span class="mt-text">' + m.key + ' · ' + m.list.length + ' 天</span>' +
+        '</button>' +
+        '<div class="month-body" id="month-' + m.key + '">' +
+          '<div class="chapter-grid">' + m.list.map(chapterCard).join('') + '</div>' +
+        '</div>' +
         '</div>';
     }).join('');
   }
@@ -496,7 +647,8 @@
     var low = !!rec && acc < 0.6;
     var isDay = c.kind === 'day';
     var fillCount = isDay ? c.questions.filter(function (q) { return q.type === 'fill'; }).length : 0;
-    return '<button class="chapter-card' + (low ? ' low' : '') + (isDay ? ' day-card' : '') + '" type="button" data-id="' + c.id + '">' +
+    return '<button class="chapter-card' + (low ? ' low' : '') + (isDay ? ' day-card' : '') +
+      (rec ? ' has-rec' : '') + '" type="button" data-id="' + c.id + '">' +
       '<span class="cc-head">' +
         '<span class="cc-name">' + esc(c.title) + '</span>' +
         (isDay ? '' : '<span class="cc-count">' + c.questions.length + ' 题</span>') +
@@ -514,7 +666,19 @@
       '</span>' +
       '<span class="cc-bar"><i class="' + (low ? 'low' : '') + '" style="width:' + Math.round(acc * 100) + '%"></i></span>' +
       (low ? '<span class="cc-warn">正确率偏低，建议重做</span>' : '') +
+      (rec
+        ? '<span class="cc-choices">' +
+            '<span class="cc-choice" role="button" tabindex="0" data-act="review">回看答题</span>' +
+            '<span class="cc-choice primary" role="button" tabindex="0" data-act="redo">重新答题</span>' +
+          '</span>'
+        : '') +
       '</button>';
+  }
+
+  /* 已做过的章节：点一下不直接进，先在卡片上虚化铺出两个选项 */
+  function clearChoosing() {
+    var open = document.querySelectorAll('#pmApp .chapter-card.is-choosing');
+    for (var i = 0; i < open.length; i++) open[i].classList.remove('is-choosing');
   }
 
   /* ============================================================
@@ -636,10 +800,11 @@
 
   function doneCount() { return Object.keys(state.results).length; }
 
-  function startChapter(id) {
+  function startChapter(id, mode) {
     var ch = findChapter(id);
     if (!ch) return;
 
+    state.mode = mode === 'review' ? 'review' : 'exam';
     state.chapter = ch;
     state.index = 0;
     state.picks = {};
@@ -647,26 +812,68 @@
     state.results = {};
     state.elapsed = 0;
     state.finished = false;
+    state.reviewHasMine = false;
+    state.reviewMine = null;
+
+    /* 回看：有上次的逐题作答就原样回放（你选的/你填的 + 对错），
+       没有就退回「标准答案」只读版。两种情况都只读、不计时、不记录 */
+    if (state.mode === 'review') {
+      var saved = answers[ch.id];
+      var mine = (saved && saved.items && typeof saved.items === 'object') ? saved.items : null;
+      state.reviewMine = mine;
+      state.reviewHasMine = !!(mine && Object.keys(mine).length);
+
+      ch.questions.forEach(function (q, i) {
+        if (mine && mine[i]) { state.results[i] = mine[i]; return; }
+        if (q.type === 'fill') {
+          var blanks = (q.blanks || []).slice();
+          state.results[i] = {
+            type: 'fill',
+            given: blanks,
+            blankOk: blanks.map(function () { return true; }),
+            correct: true,
+            reordered: false
+          };
+        } else {
+          state.results[i] = { type: 'choice', choice: q.answer, correct: true };
+        }
+      });
+    }
 
     closeAllModals();
     document.body.classList.add('quiz-mode');
+    document.body.classList.toggle('review-mode', state.mode === 'review');
     el.viewHome.hidden = true;
     el.viewFav.hidden = true;
     el.viewQuiz.hidden = false;
-    el.quizChapter.textContent = ch.kind === 'day' ? '每日一练 · ' + ch.title : ch.title;
+    var base = ch.kind === 'day' ? '每日一练 · ' + ch.title : ch.title;
+    el.quizChapter.textContent = state.mode === 'review' ? '回看 · ' + base : base;
     el.quizChapter.title = el.quizChapter.textContent;
 
     renderQuestion();
-    startTimer();
+    if (state.mode === 'review') {
+      stopTimer();
+      el.timer.hidden = true;
+      el.reviewNote.hidden = false;
+    } else {
+      el.timer.hidden = false;
+      el.reviewNote.hidden = true;
+      startTimer();
+    }
     el.qScroll.scrollTop = 0;
     el.headBar.style.width = '0%';
+    updateProgress();
   }
 
   function goHome() {
     stopTimer();
     state.chapter = null;
     state.finished = false;
+    state.mode = 'exam';
     document.body.classList.remove('quiz-mode');
+    document.body.classList.remove('review-mode');
+    el.timer.hidden = false;
+    el.reviewNote.hidden = true;
     el.viewQuiz.hidden = true;
     el.viewFav.hidden = true;
     el.viewHome.hidden = false;
@@ -751,17 +958,16 @@
       var val = given[k] || '';
       var ok = res && res.blankOk ? !!res.blankOk[k] : false;
       var cls = 'blank' + (res ? (ok ? ' ok' : ' bad') : '');
+      var tip = res && !ok ? ' 正确答案：' + (q.blanks[k] || '—') : '';
 
       html += '<span class="' + cls + '">' +
         '<input class="blank-input" type="text" data-blank="' + k + '" value="' + esc(val) + '"' +
-          ' aria-label="第 ' + (k + 1) + ' 空" enterkeyhint="done"' +
+          ' aria-label="第 ' + (k + 1) + ' 空' + esc(tip) + '"' +
+          ' title="' + esc(tip.trim()) + '"' +
+          ' enterkeyhint="done"' +
           (res ? ' readonly' : '') + ' autocomplete="off" autocapitalize="off" spellcheck="false">' +
         (res ? '<i class="blank-mark">' + (ok ? '✓' : '✕') + '</i>' : '') +
         '</span>';
-
-      if (res && !ok) {
-        html += '<span class="blank-answer">' + esc(q.blanks[k] || '—') + '</span>';
-      }
     });
 
     el.qStem.innerHTML = '<div class="fill-stem">' + html + '</div>';
@@ -827,16 +1033,22 @@
       return;
     }
     var q = currentQuestion();
+    var rv = state.mode === 'review';
+    /* 回看且没有历史作答时才走「标准答案」措辞；有作答就按真实对错讲 */
+    var rvStd = rv && !state.reviewHasMine;
     var detail = '';
 
     if (q.type === 'fill') {
       var total = q.blanks.length;
       var okCount = 0;
       (res.blankOk || []).forEach(function (v) { if (v) okCount++; });
-      var title = res.correct ? '全部填对' : (okCount ? '填对 ' + okCount + ' / ' + total + ' 空' : '回答错误');
-      var note = res.reordered
-        ? '本题 ' + total + ' 个空 · 顺序与参考答案不同，内容都对，按对计分'
-        : '本题 ' + total + ' 个空 · 填对 ' + okCount + ' 个（并列答案不分先后，内容对上就算对）';
+      var title = rvStd ? '参考答案'
+        : (res.correct ? '全部填对' : (okCount ? '填对 ' + okCount + ' / ' + total + ' 空' : '回答错误'));
+      var note = rvStd
+        ? '本题 ' + total + ' 个空 · 空里已是标准答案，可对照下方解析'
+        : (res.reordered
+          ? '本题 ' + total + ' 个空 · 顺序与参考答案不同，内容都对，按对计分'
+          : '本题 ' + total + ' 个空 · 填对 ' + okCount + ' 个（并列答案不分先后，内容对上就算对）');
 
       detail =
         '<div class="verdict ' + (res.correct ? 'ok' : 'bad') + '">' +
@@ -845,9 +1057,9 @@
             '<strong>' + title + '</strong>' +
             '<span>' + note + '</span>' +
           '</div>' +
-          '<span class="verdict-extra">已答 ' + doneCount() + ' / ' + state.chapter.questions.length + '</span>' +
+          '<span class="verdict-extra">' + (rv ? '回看中' : '已答 ' + doneCount() + ' / ' + state.chapter.questions.length) + '</span>' +
         '</div>' +
-        '<div class="explain-title">逐空核对</div>' +
+        '<div class="explain-title">' + (rvStd ? '各空标准答案' : '逐空核对') + '</div>' +
         '<div class="fill-answers">' +
           q.blanks.map(function (b, k) {
             var ok = res.blankOk ? !!res.blankOk[k] : false;
@@ -855,7 +1067,6 @@
               '<span class="fa-no">' + (k + 1) + '</span>' +
               '<span class="fa-mine">' + esc((res.given || [])[k] || '') + '</span>' +
               '<span class="fa-flag">' + (ok ? '✓' : '✕') + '</span>' +
-              (ok ? '' : '<span class="fa-right">' + esc(b || '—') + '</span>') +
               '</div>';
           }).join('') +
         '</div>' +
@@ -868,10 +1079,12 @@
         '<div class="verdict ' + (res.correct ? 'ok' : 'bad') + '">' +
           '<div class="verdict-icon">' + (res.correct ? '✓' : '✕') + '</div>' +
           '<div class="verdict-text">' +
-            '<strong>' + (res.correct ? '回答正确' : '回答错误') + '</strong>' +
-            '<span>你的选择 ' + esc(res.choice) + ' · 正确答案 ' + esc(q.answer) + '</span>' +
+            '<strong>' + (rvStd ? '正确答案' : (res.correct ? '回答正确' : '回答错误')) + '</strong>' +
+            '<span>' + (rvStd
+              ? '正确选项 ' + esc(q.answer)
+              : '你的选择 ' + esc(res.choice) + ' · 正确答案 ' + esc(q.answer)) + '</span>' +
           '</div>' +
-          '<span class="verdict-extra">已答 ' + doneCount() + ' / ' + state.chapter.questions.length + '</span>' +
+          '<span class="verdict-extra">' + (rv ? '回看中' : '已答 ' + doneCount() + ' / ' + state.chapter.questions.length) + '</span>' +
         '</div>' +
         '<div class="explain-title">答案解析</div>' +
         '<div class="md">' + (q.explain ? mdToHtml(q.explain) : '<p class="muted">本题暂无解析。</p>') + '</div>';
@@ -887,6 +1100,12 @@
     var total = state.chapter.questions.length;
     el.btnPrev.disabled = state.index === 0;
     el.btnNext.disabled = state.index >= total - 1;
+
+    if (state.mode === 'review') {
+      el.btnSubmit.hidden = true;
+      return;
+    }
+    el.btnSubmit.hidden = false;
 
     if (state.results[state.index]) {
       el.btnSubmit.disabled = true;
@@ -973,6 +1192,13 @@
       duration: Math.round(state.elapsed / 1000)
     });
 
+    /* 逐题作答也留一份，下次「回看答题」能还原你当时选了什么/填了什么 */
+    answers[state.chapter.id] = {
+      at: Date.now(),
+      items: JSON.parse(JSON.stringify(state.results))
+    };
+    persistAnswers();
+
     showResult(acc, correct, total);
   }
 
@@ -1024,11 +1250,31 @@
     var bad = done - ok;
     var acc = done ? ok / done : 0;
 
-    el.cardStats.innerHTML =
-      '<span class="card-stat ok">正确 <b>' + ok + '</b></span>' +
-      '<span class="card-stat bad">错误 <b>' + bad + '</b></span>' +
-      '<span class="card-stat">未做 <b>' + (total - done) + '</b></span>' +
-      '<span class="card-stat">已答正确率 <b>' + (done ? pct(acc) : '—') + '</b></span>';
+    if (state.mode === 'review') {
+      if (state.reviewHasMine) {
+        var mineOk = 0, mineN = 0;
+        Object.keys(state.reviewMine).forEach(function (k) {
+          mineN++;
+          if (state.reviewMine[k] && state.reviewMine[k].correct) mineOk++;
+        });
+        el.cardStats.innerHTML =
+          '<span class="card-stat">上次作答</span>' +
+          '<span class="card-stat ok">答对 <b>' + mineOk + '</b></span>' +
+          '<span class="card-stat bad">答错 <b>' + (mineN - mineOk) + '</b></span>' +
+          '<span class="card-stat">共 <b>' + total + '</b> 题</span>';
+      } else {
+        el.cardStats.innerHTML =
+          '<span class="card-stat">回看模式</span>' +
+          '<span class="card-stat">共 <b>' + total + '</b> 题</span>' +
+          '<span class="card-stat">点序号查看该题答案与解析</span>';
+      }
+    } else {
+      el.cardStats.innerHTML =
+        '<span class="card-stat ok">正确 <b>' + ok + '</b></span>' +
+        '<span class="card-stat bad">错误 <b>' + bad + '</b></span>' +
+        '<span class="card-stat">未做 <b>' + (total - done) + '</b></span>' +
+        '<span class="card-stat">已答正确率 <b>' + (done ? pct(acc) : '—') + '</b></span>';
+    }
 
     el.cardGrid.innerHTML = cells;
     openModal('card');
@@ -1132,6 +1378,16 @@
      ============================================================ */
 
   el.chapterGroups.addEventListener('click', function (e) {
+    var mt = e.target.closest('.month-title');
+    if (mt) {
+      var block = mt.closest('.month-block');
+      if (block) {
+        var open = !block.classList.toggle('is-collapsed');
+        monthOpen[block.dataset.month] = open;
+        mt.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      return;
+    }
     var more = e.target.closest('[data-more]');
     if (more) {
       var sec = more.closest('.group');
@@ -1139,18 +1395,70 @@
       more.remove();
       return;
     }
+
+    /* 卡片上铺开的两个选项 */
+    var act = e.target.closest('.cc-choice');
+    if (act) {
+      var host = act.closest('.chapter-card');
+      var id = host ? host.dataset.id : '';
+      if (id) {
+        clearChoosing();
+        startChapter(id, act.dataset.act === 'review' ? 'review' : 'exam');
+      }
+      return;
+    }
+
     var card = e.target.closest('.chapter-card');
-    if (card && card.dataset.id) startChapter(card.dataset.id);
+    if (!card || !card.dataset.id) return;
+
+    /* 做过的章节：先虚化出【回看答题】【重新答题】，不直接进入 */
+    if (card.classList.contains('has-rec')) {
+      if (card.classList.contains('is-choosing')) { clearChoosing(); return; }
+      clearChoosing();
+      card.classList.add('is-choosing');
+      return;
+    }
+    startChapter(card.dataset.id, 'exam');
+  });
+
+  /* 点空白处收起卡片上的选项 */
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('.chapter-card')) return;
+    clearChoosing();
+  });
+
+  /* 键盘操作卡片上的两个选项 */
+  el.chapterGroups.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+    var act = e.target.closest && e.target.closest('.cc-choice');
+    if (!act) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var host = act.closest('.chapter-card');
+    if (!host || !host.dataset.id) return;
+    clearChoosing();
+    startChapter(host.dataset.id, act.dataset.act === 'review' ? 'review' : 'exam');
   });
 
   el.btnBack.addEventListener('click', tryBack);
   el.btnCard.addEventListener('click', openCard);
   el.btnFav.addEventListener('click', toggleFav);
 
-  /* 深浅色：头图右上角 + 答题页顶栏各一个按钮，键盘 T 也能切 */
-  [el.btnTheme, el.btnThemeQuiz].forEach(function (b) {
-    if (b) b.addEventListener('click', toggleTheme);
+  /* 进度导出 / 导入（做题记录 + 逐题作答 + 收藏夹一起走） */
+  el.btnExport.addEventListener('click', exportProgress);
+  el.btnImport.addEventListener('click', pickImportFile);
+  el.importFile.addEventListener('change', function () {
+    readImportFile(el.importFile.files && el.importFile.files[0]);
   });
+  el.btnImportOk.addEventListener('click', applyImport);
+  el.btnImportCancel.addEventListener('click', function () {
+    pendingImport = null;
+    closeModal('import');
+  });
+
+  /* 深浅色：右下角悬浮按钮（与分类/标签页同一个 .float_btns 组件），键盘 T 也能切 */
+  mountThemeBtn();
+  renderThemeBtn();
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var tag = (e.target && e.target.tagName) || '';
@@ -1251,6 +1559,8 @@
       if (!el.modalCard.hidden) return closeModal('card');
       if (!el.modalConfirm.hidden) return closeModal('confirm');
       if (!el.modalResult.hidden) return closeModal('result');
+      if (!el.modalImport.hidden) { pendingImport = null; return closeModal('import'); }
+      clearChoosing();
       return;
     }
     if (anyModalOpen() || el.viewQuiz.hidden) return;

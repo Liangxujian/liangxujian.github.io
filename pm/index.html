@@ -101,7 +101,6 @@
       <h1>刷题练习</h1>
       <p>从错题开始，一章一章啃下来。选择章节进入练习，提交后立即给出解析，答完记录用时与正确率。</p>
     </div>
-    <button class="theme-btn hero" id="btnTheme" type="button" title="切换深浅色（T）" aria-label="切换深浅色">🌙</button>
   </div>
 
   <!-- ============ 章节选择 ============ -->
@@ -121,7 +120,20 @@
         </button>
       </header>
       <div id="chapterGroups"></div>
-      <footer class="home-foot">题目来源：98 选择题错题集 · 做题记录与收藏只保存在当前浏览器</footer>
+      <footer class="home-foot">
+        <span class="foot-note">题目来源：98 选择题错题集 · 做题记录与收藏只保存在当前浏览器</span>
+        <span class="foot-tools">
+          <button class="foot-btn" id="btnExport" type="button" title="把做题记录、逐题作答和收藏夹存成一个 JSON 文件">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4 18h16"/></svg>
+            <span>导出进度</span>
+          </button>
+          <button class="foot-btn" id="btnImport" type="button" title="从导出的 JSON 文件恢复进度">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/><path d="M4 18h16"/></svg>
+            <span>导入进度</span>
+          </button>
+          <input type="file" id="importFile" accept=".json,application/json" hidden>
+        </span>
+      </footer>
     </div>
   </section>
 
@@ -151,7 +163,6 @@
         <h2 id="quizChapter">章节</h2>
         <div class="head-bar"><i id="headBar"></i></div>
       </div>
-      <button class="theme-btn head" id="btnThemeQuiz" type="button" title="切换深浅色（T）" aria-label="切换深浅色">🌙</button>
       <button class="card-trigger" id="btnCard" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>
@@ -191,6 +202,7 @@
         <span class="timer-text" id="timerText">00:00</span>
         <span class="timer-flag" id="timerFlag" hidden>已暂停</span>
       </div>
+      <span class="review-note" id="reviewNote" hidden>回看模式 · 只读</span>
       <div class="foot-actions">
         <button class="btn" id="btnPrev" type="button">上一题</button>
         <button class="btn" id="btnNext" type="button">下一题</button>
@@ -227,6 +239,20 @@
         <div class="modal-actions">
           <button class="btn ghost" id="btnStay" type="button">继续做题</button>
           <button class="btn danger" id="btnLeave" type="button">确认返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗：导入进度确认 -->
+    <div class="modal" id="modalImport" hidden>
+      <div class="modal-mask" data-close="import"></div>
+      <div class="modal-card small" role="dialog" aria-modal="true" aria-label="确认导入">
+        <div class="confirm-icon">↑</div>
+        <h3>导入这份进度？</h3>
+        <p class="confirm-text" id="importInfo">备份内容</p>
+        <div class="modal-actions">
+          <button class="btn ghost" id="btnImportCancel" type="button">取消</button>
+          <button class="btn primary" id="btnImportOk" type="button">覆盖导入</button>
         </div>
       </div>
     </div>

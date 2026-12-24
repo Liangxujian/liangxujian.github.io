@@ -337,13 +337,151 @@ body.quiz-mode { overflow: hidden; }
 }
 
 
+/* -------- 做过的章节：点开先在卡片上虚化出两个选项 -------- */
+
+#pmApp .chapter-card > * {
+  transition: filter .18s ease, opacity .18s ease;
+}
+
+#pmApp .chapter-card.is-choosing {
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--line));
+  box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--brand) 55%, transparent);
+}
+
+#pmApp .chapter-card.is-choosing > *:not(.cc-choices) {
+  filter: blur(3px);
+  opacity: .55;
+  pointer-events: none;
+}
+
+#pmApp .cc-choices {
+  position: absolute;
+  inset: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  border-radius: 10px;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(.97);
+  transition: opacity .18s ease, transform .18s ease, visibility .18s;
+  z-index: 2;
+}
+
+#pmApp .chapter-card.is-choosing .cc-choices {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(1);
+}
+
+#pmApp .cc-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--brand) 34%, transparent);
+  background: var(--card);
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px -4px color-mix(in srgb, var(--brand) 60%, transparent);
+  transition: transform .14s ease, background .14s ease, color .14s ease;
+}
+
+#pmApp .cc-choice:hover,
+#pmApp .cc-choice:focus-visible {
+  background: var(--brand-soft);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+/* 与站内 .btn.primary 同一套渐变，深浅色下都不变脸 */
+#pmApp .cc-choice.primary {
+  background: linear-gradient(135deg, #477bad, #2f5d8a);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 16px -8px rgba(47, 93, 138, .55);
+}
+
+#pmApp .cc-choice.primary:hover,
+#pmApp .cc-choice.primary:focus-visible {
+  color: #fff;
+  filter: brightness(1.08);
+}
+
+/* 每日一练的日期卡更小：字号、内边距收一档，两枚按钮仍留得下 */
+#pmApp .day-card .cc-choices { inset: 6px; gap: 5px; }
+
+#pmApp .day-card .cc-choice {
+  padding: 6px 4px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+
+@media (max-width: 620px) {
+  #pmApp .cc-choices { inset: 7px; gap: 5px; }
+
+  #pmApp .cc-choice { padding: 6px 4px; font-size: 11.5px; }
+
+  #pmApp .day-card .cc-choices { inset: 5px; gap: 4px; }
+
+  #pmApp .day-card .cc-choice { padding: 5px 3px; font-size: 11px; letter-spacing: 0; }
+}
+
+
 
 #pmApp .home-foot {
   margin-top: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   font-size: 12px;
   color: var(--muted);
   text-align: center;
-  opacity: .8;
+}
+
+#pmApp .foot-note { opacity: .8; }
+
+#pmApp .foot-tools { display: inline-flex; gap: 8px; }
+
+#pmApp .foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+#pmApp .foot-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+#pmApp .foot-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 
@@ -851,6 +989,24 @@ body.quiz-mode { overflow: hidden; }
 
 
 #pmApp .timer-flag { font-size: 11px; color: var(--muted); }
+
+
+/* 回看模式：脚上不显示计时，换成一颗只读提示 */
+#pmApp .timer[hidden],
+#pmApp .review-note[hidden] { display: none !important; }
+
+#pmApp .review-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--brand) 26%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 600;
+}
 
 
 
@@ -1848,9 +2004,6 @@ body:has(#pmApp) .sidebar .navbar-toggle {
   right: 16px;
   top: 16px;
 }
-body:has(#pmApp) .float_btns {
-  display: none !important;
-}
 
 @media (max-width: 768px) {
   .article:has(#pmApp) { padding-top: 0 !important; }
@@ -2000,23 +2153,6 @@ body:has(#pmApp) .float_btns {
 #pmApp .blank.ok .blank-mark { color: var(--ok); }
 #pmApp .blank.bad .blank-mark { color: var(--bad); }
 
-#pmApp .blank-answer {
-  display: inline-block;
-  margin: 0 4px 0 2px;
-  padding: 1px 7px;
-  border-radius: 7px;
-  font-size: 13.5px;
-  color: var(--bad-text);
-  background: var(--bad-bg);
-  border: 1px dashed var(--bad-line);
-  vertical-align: middle;
-}
-
-#pmApp .blank-answer::before {
-  content: "正确 ";
-  font-size: 11px;
-  opacity: .75;
-}
 
 
 /* -------- 解析里的逐空对账 -------- */
@@ -2069,21 +2205,8 @@ body:has(#pmApp) .float_btns {
 #pmApp .fa-row.ok .fa-flag { color: var(--ok); }
 #pmApp .fa-row.bad .fa-flag { color: var(--bad); }
 
-#pmApp .fa-right {
-  margin-left: auto;
-  flex: none;
-  max-width: 62%;
-  text-align: right;
-  font-size: 13px;
-  color: var(--ok-text);
-  word-break: break-word;
-}
-
-#pmApp .fa-right::before {
-  content: "正确 ";
-  font-size: 11px;
-  color: var(--muted);
-}
+/* 错的行只标 ✕，不再硬塞一个「正确 xxx」：对上不上的答案本来就对不上，
+   标准答案统一看下面的「原题答案」 */
 
 
 @media (max-width: 640px) {
@@ -2102,11 +2225,7 @@ body:has(#pmApp) .float_btns {
 
   #pmApp .blank-input { width: 6.2em; min-width: 62px; font-size: 15px; padding: 7px 0; }
 
-  #pmApp .blank-answer { font-size: 12.5px; padding: 1px 5px; }
-
   #pmApp .fa-row { font-size: 13px; padding: 6px 9px; gap: 6px; }
-
-  #pmApp .fa-right { max-width: 55%; font-size: 12.5px; }
 
 }
 
@@ -2117,12 +2236,42 @@ body:has(#pmApp) .float_btns {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   margin: 0 0 9px;
+  padding: 6px 8px 6px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font: inherit;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: .4px;
   color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s, color .15s;
 }
+
+#pmApp .month-title:hover { background: var(--hover); color: var(--brand); }
+#pmApp .month-title:focus-visible { outline: 2px solid color-mix(in srgb, var(--brand) 45%, transparent); outline-offset: 1px; }
+
+#pmApp .mt-chev {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: rotate(90deg);
+  transition: transform .18s;
+}
+
+/* 收起时箭头朝右，标题颜色压深一点，一眼看出这行能点 */
+#pmApp .month-block.is-collapsed .mt-chev { transform: rotate(0deg); }
+#pmApp .month-block.is-collapsed .month-title { color: var(--text); }
+#pmApp .month-block.is-collapsed .month-body { display: none; }
 
 #pmApp .month-title::after {
   content: "";
@@ -2563,51 +2712,38 @@ body:has(#pmApp) .float_btns {
    变量整体换一套，按钮显示当前可切换到的主题）
    ============================================================ */
 
-#pmApp .theme-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 36px;
-  width: 38px;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  transition: .15s;
+/* 深浅色开关挂在站点自带的右下浮动按钮里（.float_btns / .todark），
+   样式与分类、标签页完全一致，本页只把点击接到自己的 data-theme 上 */
+body:has(#pmApp) .float_btns {
+  z-index: 9996;
 }
 
-#pmApp .theme-btn:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
-
-#pmApp .theme-btn:active { transform: scale(.96); }
-
-/* 头图右上角那颗：压在照片上，用半透明白底 */
-#pmApp .theme-btn.hero {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  z-index: 3;
-  border-color: rgba(255, 255, 255, .30);
-  background: rgba(20, 30, 44, .38);
-  color: #fff;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+/* 答题卡弹窗是全屏遮罩，浮动按钮不该压在遮罩上 */
+body:has(#pmApp .modal:not([hidden])) .float_btns {
+  opacity: 0;
+  pointer-events: none;
 }
 
-#pmApp .theme-btn.hero:hover {
-  border-color: rgba(255, 255, 255, .55);
-  background: rgba(20, 30, 44, .52);
+/* 本页首页是通栏卡片墙（分类/标签页是窄正文，右边本来就空着），
+   给浮动按钮留出站位，卡片就不会钻到按钮下面 */
+@media (min-width: 769px) {
+  #pmApp .home-wrap { padding-right: 84px; }
 }
 
 @media (max-width: 768px) {
-  #pmApp .theme-btn.hero { top: 10px; right: 10px; height: 32px; width: 34px; font-size: 14px; }
-  #pmApp .theme-btn.head { height: 32px; width: 34px; font-size: 14px; }
+  #pmApp .home-wrap { padding-bottom: 104px; padding-right: 44px; }
+  /* 留出右侧站位后仍保持三列（原来 min 104 会掉成两列） */
+  #pmApp .group-day .chapter-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+
+  /* 回看页脚是「只读提示 + 两枚翻页」，右侧留出浮动按钮的站位，别压住按钮 */
+  body.review-mode #pmApp .quiz-foot { padding-right: 58px; }
 }
 
+html[data-theme="dark"] .float_btns .todark,
+html[data-theme="dark"] .float_btns .totop {
+  background-color: #1d2a3a;
+  color: #cfe0f2;
+}
 html[data-theme="dark"] .pm-scope {
   --bg: #101823;
   --bg-glow: radial-gradient(1100px 520px at 10% -12%, #16243a 0%, rgba(22, 36, 58, 0) 62%);
