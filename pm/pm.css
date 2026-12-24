@@ -2556,3 +2556,105 @@ body:has(#pmApp) .float_btns {
   #pmApp .fi-del-tx { display: none; }
   #pmApp .fi-del { padding: 0 8px; }
 }
+
+
+/* ============================================================
+   深浅色切换（与 /games 里各游戏的做法一致：给 <html> 加 data-theme，
+   变量整体换一套，按钮显示当前可切换到的主题）
+   ============================================================ */
+
+#pmApp .theme-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  width: 38px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: .15s;
+}
+
+#pmApp .theme-btn:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
+
+#pmApp .theme-btn:active { transform: scale(.96); }
+
+/* 头图右上角那颗：压在照片上，用半透明白底 */
+#pmApp .theme-btn.hero {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 3;
+  border-color: rgba(255, 255, 255, .30);
+  background: rgba(20, 30, 44, .38);
+  color: #fff;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+#pmApp .theme-btn.hero:hover {
+  border-color: rgba(255, 255, 255, .55);
+  background: rgba(20, 30, 44, .52);
+}
+
+@media (max-width: 768px) {
+  #pmApp .theme-btn.hero { top: 10px; right: 10px; height: 32px; width: 34px; font-size: 14px; }
+  #pmApp .theme-btn.head { height: 32px; width: 34px; font-size: 14px; }
+}
+
+html[data-theme="dark"] .pm-scope {
+  --bg: #101823;
+  --bg-glow: radial-gradient(1100px 520px at 10% -12%, #16243a 0%, rgba(22, 36, 58, 0) 62%);
+  --card: #17212e;
+  --panel: #131c27;
+  --text: #dbe5f1;
+  --muted: #8ea0b5;
+  --line: #263444;
+  --hover: #1d2938;
+
+  --brand: #82acd8;
+  --brand-2: #5d87b6;
+  --brand-soft: #1a2a3c;
+
+  --ok: #4fa98d;
+  --ok-bg: #122a24;
+  --ok-line: #23524a;
+  --ok-text: #86cfb7;
+
+  --bad: #d4765f;
+  --bad-bg: #2c1a17;
+  --bad-line: #4d2b25;
+  --bad-text: #f0a696;
+
+  --shadow: 0 12px 26px rgba(0, 0, 0, .48);
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, .38);
+  --header-bg: rgba(19, 28, 39, .92);
+
+  --fav: #d6a765;
+  --fav-soft: #241c11;
+  --fav-line: #4a3a22;
+}
+
+/* 站点给本页铺的浅蓝底，深色下一起压暗，免得露出白边 */
+html[data-theme="dark"] .content:has(#pmApp) { background: #0c131c; }
+
+html[data-theme="dark"] #pmApp .pm-hero-img { filter: brightness(.76) saturate(.92); }
+
+html[data-theme="dark"] #pmApp .blank,
+html[data-theme="dark"] #pmApp .fa-row { background: var(--card); }
+
+html[data-theme="dark"] #pmApp .blank-input::placeholder { color: #61758a; }
+
+html[data-theme="dark"] #pmApp .btn.primary:disabled {
+  background: #2b3948;
+  color: #70849a;
+}
+
+html[data-theme="dark"] #pmApp .pm-zoom img { background: #0d141c; }
+

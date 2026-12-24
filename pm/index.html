@@ -39,8 +39,8 @@
           font-size: 1.6rem;
         }
       </style>
-    <link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /><link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
-</head>
+    <link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
+<link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /></head>
   </html>
 </html>
 
@@ -81,6 +81,17 @@
   
 <link rel="stylesheet" href="./pm.css">
 
+<!-- 先落主题再渲染，避免深色用户看到白屏闪一下 -->
+<script>
+  (function () {
+    try {
+      if (localStorage.getItem('pm98-theme') === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (e) {}
+  })();
+</script>
+
 <div class="pm-scope" id="pmApp">
 
   <div class="pm-hero">
@@ -90,6 +101,7 @@
       <h1>刷题练习</h1>
       <p>从错题开始，一章一章啃下来。选择章节进入练习，提交后立即给出解析，答完记录用时与正确率。</p>
     </div>
+    <button class="theme-btn hero" id="btnTheme" type="button" title="切换深浅色（T）" aria-label="切换深浅色">🌙</button>
   </div>
 
   <!-- ============ 章节选择 ============ -->
@@ -139,6 +151,7 @@
         <h2 id="quizChapter">章节</h2>
         <div class="head-bar"><i id="headBar"></i></div>
       </div>
+      <button class="theme-btn head" id="btnThemeQuiz" type="button" title="切换深浅色（T）" aria-label="切换深浅色">🌙</button>
       <button class="card-trigger" id="btnCard" type="button">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>

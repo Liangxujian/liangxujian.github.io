@@ -10,6 +10,7 @@
   var SOURCE_DAILY = 'data/daily.txt';
   var LS_KEY = 'pm98_records_v1';
   var FAV_KEY = 'pm98_favs_v1';
+  var THEME_KEY = 'pm98-theme';
   var BLANK_SPLIT_RE = /（\s*）|\(\s*\)/;
 
   /* ---------------- 状态 ---------------- */
@@ -42,6 +43,8 @@
     btnFavClear: document.getElementById('btnFavClear'),
     btnFav: document.getElementById('btnFav'),
     favBtnLabel: document.getElementById('favBtnLabel'),
+    btnTheme: document.getElementById('btnTheme'),
+    btnThemeQuiz: document.getElementById('btnThemeQuiz'),
     quizChapter: document.getElementById('quizChapter'),
     headBar: document.getElementById('headBar'),
     cardBadge: document.getElementById('cardBadge'),
@@ -128,6 +131,36 @@
   function saveRecord(id, rec) {
     records[id] = rec;
     try { localStorage.setItem(LS_KEY, JSON.stringify(records)); } catch (e) { /* 忽略隐私模式下的写入失败 */ }
+  }
+
+  /* ---------------- 深浅色主题 ---------------- */
+
+  function isDark() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+  }
+
+  function renderThemeBtn() {
+    var icon = isDark() ? '☀️' : '🌙';
+    var tip = isDark() ? '切到浅色（T）' : '切到深色（T）';
+    [el.btnTheme, el.btnThemeQuiz].forEach(function (b) {
+      if (!b) return;
+      b.textContent = icon;
+      b.title = tip;
+      b.setAttribute('aria-label', tip);
+      b.setAttribute('aria-pressed', isDark() ? 'true' : 'false');
+    });
+  }
+
+  function setTheme(dark) {
+    if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+    else document.documentElement.setAttribute('data-theme', 'light');
+    try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (e) { /* 忽略隐私模式下的写入失败 */ }
+    renderThemeBtn();
+  }
+
+  function toggleTheme() {
+    setTheme(!isDark());
+    toast(isDark() ? '已切到深色' : '已切到浅色');
   }
 
   /* ---------------- 收藏（本地存储，按 章节 id + 题序 记） ---------------- */
@@ -1114,6 +1147,19 @@
   el.btnCard.addEventListener('click', openCard);
   el.btnFav.addEventListener('click', toggleFav);
 
+  /* 深浅色：头图右上角 + 答题页顶栏各一个按钮，键盘 T 也能切 */
+  [el.btnTheme, el.btnThemeQuiz].forEach(function (b) {
+    if (b) b.addEventListener('click', toggleTheme);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (String(e.key || '').toUpperCase() !== 'T') return;
+    e.preventDefault();
+    toggleTheme();
+  });
+
   /* 收藏夹入口 / 返回 / 清空 / 单条取消 / 去原题 */
   el.favEntry.addEventListener('click', openFavList);
   el.btnFavBack.addEventListener('click', closeFavList);
@@ -1265,6 +1311,7 @@
   }
 
   function boot() {
+    renderThemeBtn();
     // 加载中占位
     el.chapterGroups.innerHTML = '<div class="loading">正在解析题库…</div>';
 
