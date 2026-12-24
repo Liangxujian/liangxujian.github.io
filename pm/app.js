@@ -986,7 +986,40 @@
     return String(s == null ? '' : s)
       .replace(/\s+/g, '')
       .replace(/[，。；：、,.;:!！？?“”"'‘’（）()【】\[\]《》·\-—…~～]/g, '')
+      /* 并列连词统一成同一个占位符：“A 和 B”与“A 与 B”“A及B”视为同一个答案 */
+      .replace(/以及|和|与|及|跟|同/g, '&')
       .toLowerCase();
+  }
+
+  /* 近似写法兜底：错一两个字、少一个字，长答案仍然算对（短答案不放宽，避免误判） */
+  function editDistance(a, b, limit) {
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > limit) return limit + 1;
+    var prev = [], cur = [], i, j;
+    for (j = 0; j <= lb; j++) prev[j] = j;
+    for (i = 1; i <= la; i++) {
+      cur[0] = i;
+      var rowMin = cur[0];
+      for (j = 1; j <= lb; j++) {
+        var cost = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (cur[j] < rowMin) rowMin = cur[j];
+      }
+      if (rowMin > limit) return limit + 1;
+      prev = cur.slice();
+    }
+    return prev[lb];
+  }
+
+  function sameAnswer(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    var min = Math.min(a.length, b.length);
+    var max = Math.max(a.length, b.length);
+    if (min < 6) return false;
+    var limit = min >= 12 ? 2 : 1;
+    if (editDistance(a, b, limit) > limit) return false;
+    return (max - min) / max <= 0.2;
   }
 
   /* 一个空可能有多种写法：用 | 分隔；整句本身也算一种写法，
@@ -1006,6 +1039,14 @@
     return out;
   }
 
+  function matchAlt(value, alts) {
+    if (!value) return false;
+    for (var i = 0; i < alts.length; i++) {
+      if (alts[i] === value || sameAnswer(value, alts[i])) return true;
+    }
+    return false;
+  }
+
   /* 并列答案（多个空答案可以互换顺序）判分：
      先按位置对，剩下的空再去匹配还没被占用的标准答案，内容对上就算对 */
   function judgeFill(q, given) {
@@ -1016,7 +1057,7 @@
       altsList[k] = answerAlts(q.blanks[k]);
     }
     for (k = 0; k < n; k++) {
-      if (vals[k] && altsList[k].indexOf(vals[k]) > -1) { blankOk[k] = true; used[k] = true; }
+      if (matchAlt(vals[k], altsList[k])) { blankOk[k] = true; used[k] = true; }
       else blankOk[k] = false;
     }
     var moved = false;
@@ -1024,7 +1065,7 @@
       if (blankOk[k]) continue;
       for (var j = 0; j < n; j++) {
         if (used[j]) continue;
-        if (vals[k] && altsList[j].indexOf(vals[k]) > -1) {
+        if (matchAlt(vals[k], altsList[j])) {
           blankOk[k] = true; used[j] = true; moved = true;
           break;
         }

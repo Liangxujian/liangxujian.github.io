@@ -39,8 +39,8 @@
           font-size: 1.6rem;
         }
       </style>
-    <link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /><link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
-</head>
+    <link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
+<link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /></head>
   </html>
 </html>
 
@@ -306,12 +306,52 @@
     var stageTitle = document.getElementById("stageTitle");
     var back = document.getElementById("backToList");
 
+    /* 主题给 main.content 加了 transform，position:fixed 会被它当成定位祖先，
+       手机端整页滚动时舞台跟着往上走，就把下面的游戏列表露出来了。
+       所以开游戏时把舞台挂到 body 下，并把所有可能滚动的容器都锁住。 */
+    function scrollRoots() {
+      var list = [document.documentElement, document.body];
+      ["main.content", ".content", ".outer"].forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el && list.indexOf(el) < 0) list.push(el);
+      });
+      return list;
+    }
+    var lockY = 0, locked = false, savedTops = [];
+    function lockScroll() {
+      if (locked) return;
+      locked = true;
+      lockY = window.pageYOffset || document.documentElement.scrollTop || 0;
+      savedTops = scrollRoots().map(function (el) { return { el: el, top: el.scrollTop }; });
+      savedTops.forEach(function (x) { x.el.scrollTop = 0; x.el.style.overflow = "hidden"; });
+      document.body.style.position = "fixed";
+      document.body.style.top = -lockY + "px";
+      document.body.style.left = "0";
+      document.body.style.right = "0";
+      document.body.style.width = "100%";
+      document.body.style.overscrollBehavior = "none";
+    }
+    function unlockScroll() {
+      if (!locked) return;
+      locked = false;
+      savedTops.forEach(function (x) { x.el.style.overflow = ""; x.el.scrollTop = x.top; });
+      savedTops = [];
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.left = "";
+      document.body.style.right = "";
+      document.body.style.width = "";
+      document.body.style.overscrollBehavior = "";
+      window.scrollTo(0, lockY);
+    }
+
     function open(src, title) {
+      if (stage.parentNode !== document.body) document.body.appendChild(stage);
       stageTitle.textContent = title || "";
       frame.src = src;
       stage.classList.add("open");
       stage.setAttribute("aria-hidden", "false");
-      document.body.style.overflow = "hidden";
+      lockScroll();
       document.body.classList.add("playing");
       // 侧栏的汉堡按钮层级高于舞台，会压在舞台顶栏上；游戏期间先收起来
       var toggle = document.querySelector(".navbar-toggle");
@@ -321,7 +361,7 @@
       stage.classList.remove("open");
       stage.setAttribute("aria-hidden", "true");
       frame.src = "about:blank";
-      document.body.style.overflow = "";
+      unlockScroll();
       document.body.classList.remove("playing");
       var toggle = document.querySelector(".navbar-toggle");
       if (toggle) toggle.style.display = "";
