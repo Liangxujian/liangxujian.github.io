@@ -450,14 +450,83 @@ body.quiz-mode { overflow: hidden; }
 
 #pmApp .foot-note { opacity: .8; }
 
-#pmApp .foot-tools { display: inline-flex; gap: 8px; }
 
-#pmApp .foot-btn {
+/* -------- 首页右上「我的」区：收藏夹 + 数据备份 -------- */
+
+#pmApp .home-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+  align-items: stretch;
+}
+
+#pmApp .data-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--card) 0%, var(--panel) 100%);
+  min-width: 0;
+}
+
+#pmApp .de-ico {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+#pmApp .de-ico svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#pmApp .de-main {
+  flex: 1 1 130px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#pmApp .de-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+#pmApp .de-sub {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+#pmApp .de-acts {
+  flex: none;
+  display: inline-flex;
+  gap: 8px;
+}
+
+#pmApp .de-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 13px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--card);
@@ -468,15 +537,15 @@ body.quiz-mode { overflow: hidden; }
   transition: border-color .15s, color .15s, background .15s;
 }
 
-#pmApp .foot-btn:hover {
+#pmApp .de-btn:hover {
   border-color: var(--brand);
   color: var(--brand);
   background: var(--brand-soft);
 }
 
-#pmApp .foot-btn svg {
-  width: 14px;
-  height: 14px;
+#pmApp .de-btn svg {
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.9;
@@ -2355,8 +2424,8 @@ body:has(#pmApp) .sidebar .navbar-toggle {
   display: flex;
   align-items: center;
   gap: 12px;
-  width: min(460px, 100%);
-  margin-top: 14px;
+  width: 100%;
+  min-width: 0;
   padding: 11px 14px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -2687,7 +2756,15 @@ body:has(#pmApp) .sidebar .navbar-toggle {
   #pmApp .fi-opt { padding: 8px 10px; font-size: 13.5px; gap: 7px; }
   #pmApp .fi-expl { padding: 10px 11px; }
   #pmApp .fi-go { height: 30px; font-size: 12px; }
-  #pmApp .fav-entry { padding: 11px 12px; gap: 10px; margin-top: 12px; }
+  #pmApp .fav-entry { padding: 11px 12px; gap: 10px; }
+  #pmApp .home-tools { grid-template-columns: minmax(0, 1fr); gap: 9px; margin-top: 12px; }
+  #pmApp .data-entry { padding: 11px 12px; gap: 10px; }
+  #pmApp .de-ico { width: 34px; height: 34px; border-radius: 10px; }
+  #pmApp .de-ico svg { width: 16px; height: 16px; }
+  #pmApp .de-title { font-size: 13.5px; }
+  #pmApp .de-sub { font-size: 11.5px; }
+  #pmApp .de-btn { height: 28px; padding: 0 10px; font-size: 11.5px; }
+  #pmApp .de-acts { margin-left: 44px; }
   #pmApp .fe-ico { width: 34px; height: 34px; border-radius: 10px; }
   #pmApp .fe-ico svg { width: 16px; height: 16px; }
   #pmApp .fe-title { font-size: 13.5px; }

@@ -108,31 +108,43 @@
     <div class="home-wrap">
       <header class="home-head">
         <div class="home-stats" id="homeStats"></div>
-        <button class="fav-entry empty" id="favEntry" type="button">
-          <span class="fe-ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.14l-5.3 2.57 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>
-          </span>
-          <span class="fe-main">
-            <span class="fe-title">收藏夹 · <b id="favEntryCount">0</b> 题</span>
-            <span class="fe-sub" id="favEntrySub">在题目右上角点 ★，把想回看的题收进来</span>
-          </span>
-          <span class="fe-go">查看</span>
-        </button>
+        <div class="home-tools">
+          <button class="fav-entry empty" id="favEntry" type="button">
+            <span class="fe-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.14l-5.3 2.57 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>
+            </span>
+            <span class="fe-main">
+              <span class="fe-title">收藏夹 · <b id="favEntryCount">0</b> 题</span>
+              <span class="fe-sub" id="favEntrySub">在题目右上角点 ★，把想回看的题收进来</span>
+            </span>
+            <span class="fe-go">查看</span>
+          </button>
+
+          <div class="data-entry">
+            <span class="de-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5z"/><path d="M9 9h6"/><path d="M9 13h6"/><path d="M9 17h3"/></svg>
+            </span>
+            <span class="de-main">
+              <span class="de-title">数据备份</span>
+              <span class="de-sub">记录与收藏都存在本地，导出后可换设备恢复</span>
+            </span>
+            <span class="de-acts">
+              <button class="de-btn" id="btnExport" type="button" title="把做题记录、逐题作答和收藏夹存成一个 JSON 文件">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4 18h16"/></svg>
+                <span>导出</span>
+              </button>
+              <button class="de-btn" id="btnImport" type="button" title="从导出的 JSON 文件恢复进度">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/><path d="M4 18h16"/></svg>
+                <span>导入</span>
+              </button>
+              <input type="file" id="importFile" accept=".json,application/json" hidden>
+            </span>
+          </div>
+        </div>
       </header>
       <div id="chapterGroups"></div>
       <footer class="home-foot">
         <span class="foot-note">题目来源：98 选择题错题集 · 做题记录与收藏只保存在当前浏览器</span>
-        <span class="foot-tools">
-          <button class="foot-btn" id="btnExport" type="button" title="把做题记录、逐题作答和收藏夹存成一个 JSON 文件">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M4 18h16"/></svg>
-            <span>导出进度</span>
-          </button>
-          <button class="foot-btn" id="btnImport" type="button" title="从导出的 JSON 文件恢复进度">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V4"/><path d="M8 8l4-4 4 4"/><path d="M4 18h16"/></svg>
-            <span>导入进度</span>
-          </button>
-          <input type="file" id="importFile" accept=".json,application/json" hidden>
-        </span>
       </footer>
     </div>
   </section>
