@@ -300,15 +300,17 @@
     var n = segs.length - 1;
     var out = [];
     if (n <= 0 || !region) return out;
+    /* 破折号两边统一，否则“（11）----（）”这种写法会让锚点对不上 */
+    var scan = dayNormDash(String(region));
     var cursor = 0;
     for (var i = 0; i < n; i++) {
-      var pre = (segs[i] || '').replace(/\s+/g, '');
+      var pre = dayNormDash((segs[i] || '')).replace(/\s+/g, '');
       var key = pre.slice(-8);
-      var at = key ? region.indexOf(key, cursor) : -1;
+      var at = key ? scan.indexOf(key, cursor) : -1;
       var from = at >= 0 ? at + key.length : cursor;
-      var open = region.indexOf('（', from);
+      var open = scan.indexOf('（', from);
       if (open < 0) { out.push(''); continue; }
-      var r = readParen(region, open);
+      var r = readParen(scan, open);
       out.push(String(r.text || '').trim());
       cursor = r.end;
     }

@@ -989,11 +989,21 @@
       .toLowerCase();
   }
 
-  /* 一个空可能有多种写法：用 | 或“或”分隔 */
+  /* 一个空可能有多种写法：用 | 分隔；整句本身也算一种写法，
+     句子里的“或”两半作为备选（避免“发起人或其他批准……”这类长答案被拆坏） */
   function answerAlts(ans) {
-    return String(ans || '').split(/[|｜]|\s*或\s*/)
-      .map(normAnswer)
-      .filter(Boolean);
+    var out = [];
+    String(ans || '').split(/[|｜]/).forEach(function (part) {
+      var whole = normAnswer(part);
+      if (whole) out.push(whole);
+      if (/或/.test(part)) {
+        part.split(/\s*或\s*/).forEach(function (piece) {
+          var one = normAnswer(piece);
+          if (one && one !== whole && out.indexOf(one) < 0) out.push(one);
+        });
+      }
+    });
+    return out;
   }
 
   /* 并列答案（多个空答案可以互换顺序）判分：
