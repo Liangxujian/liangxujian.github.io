@@ -39,8 +39,8 @@
           font-size: 1.6rem;
         }
       </style>
-    <link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
-<link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /></head>
+    <link href="https://cdn.bootcss.com/KaTeX/0.11.1/katex.min.css" rel="stylesheet" /><link rel="alternate" href="/atom.xml" title="Liangxj" type="application/atom+xml">
+</head>
   </html>
 </html>
 
@@ -97,9 +97,34 @@
     <div class="home-wrap">
       <header class="home-head">
         <div class="home-stats" id="homeStats"></div>
+        <button class="fav-entry empty" id="favEntry" type="button">
+          <span class="fe-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.14l-5.3 2.57 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>
+          </span>
+          <span class="fe-main">
+            <span class="fe-title">收藏夹 · <b id="favEntryCount">0</b> 题</span>
+            <span class="fe-sub" id="favEntrySub">在题目右上角点 ★，把想回看的题收进来</span>
+          </span>
+          <span class="fe-go">查看</span>
+        </button>
       </header>
       <div id="chapterGroups"></div>
-      <footer class="home-foot">题目来源：98 选择题错题集 · 做题记录只保存在当前浏览器</footer>
+      <footer class="home-foot">题目来源：98 选择题错题集 · 做题记录与收藏只保存在当前浏览器</footer>
+    </div>
+  </section>
+
+  <!-- ============ 收藏夹 ============ -->
+  <section class="view view-fav" id="viewFav" hidden>
+    <div class="fav-wrap">
+      <div class="fav-top">
+        <button class="back-btn" id="btnFavBack" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>返回</span>
+        </button>
+        <h2 class="fav-title">收藏夹<b id="favTitleCount"></b></h2>
+        <button class="btn ghost fav-clear" id="btnFavClear" type="button" hidden>清空收藏</button>
+      </div>
+      <div class="fav-list" id="favList"></div>
     </div>
   </section>
 
@@ -133,6 +158,10 @@
             <span class="q-no" id="qNo">第 1 题</span>
             <span class="q-stars" id="qStars"></span>
             <span class="q-tag" id="qTag" hidden></span>
+            <button class="fav-btn" id="btnFav" type="button" aria-pressed="false" title="收藏本题（F）">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.14l-5.3 2.57 1.01-5.9L3.42 9.63l5.93-.86z"/></svg>
+              <span id="favBtnLabel">收藏</span>
+            </button>
           </div>
           <div class="q-stem md" id="qStem"></div>
           <div class="options" id="qOptions"></div>
@@ -209,8 +238,9 @@
       </div>
     </div>
 
-    <div class="toast" id="toast" hidden></div>
   </section>
+
+  <div class="toast" id="toast" hidden></div>
 
 </div>
 

@@ -1294,6 +1294,7 @@ body.quiz-mode { overflow: hidden; }
   opacity: 0;
   transition: opacity .18s ease, transform .18s ease;
   pointer-events: none;
+  width: max-content;
   max-width: 80vw;
   text-align: center;
 }
@@ -2155,3 +2156,403 @@ body:has(#pmApp) .float_btns {
 }
 
 #pmApp .group-daily .cc-sub { white-space: nowrap; }
+
+
+/* ============================ 收藏 ============================ */
+/* 星标用一点暖金色，和冷蓝主色区分开；只出现在收藏相关元素上 */
+#pmApp {
+  --fav: #a9772a;
+  --fav-soft: #fbf2e2;
+  --fav-line: #ecd7ae;
+}
+
+
+/* -------- 题干右上角收藏按钮 -------- */
+
+#pmApp .fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s, transform .12s;
+}
+
+#pmApp .fav-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+#pmApp .fav-btn:hover { border-color: var(--fav-line); color: var(--fav); background: var(--fav-soft); }
+#pmApp .fav-btn:active { transform: scale(.97); }
+#pmApp .fav-btn.on { border-color: var(--fav-line); background: var(--fav-soft); color: var(--fav); }
+#pmApp .fav-btn.on svg { fill: currentColor; }
+
+
+/* -------- 首页收藏入口 -------- */
+
+#pmApp .fav-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(460px, 100%);
+  margin-top: 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+
+#pmApp .fav-entry:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+  border-color: var(--fav-line);
+}
+
+#pmApp .fav-entry.empty { background: linear-gradient(180deg, var(--card) 0%, var(--panel) 100%); }
+
+#pmApp .fe-ico {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--fav-soft);
+  border: 1px solid var(--fav-line);
+  color: var(--fav);
+}
+
+#pmApp .fe-ico svg { width: 18px; height: 18px; fill: currentColor; }
+
+#pmApp .fe-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+#pmApp .fe-title { font-size: 14.5px; font-weight: 700; color: var(--text); }
+
+#pmApp .fe-title b {
+  color: var(--fav);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+#pmApp .fe-sub {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#pmApp .fe-go {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+#pmApp .fav-entry.empty .fe-go { color: var(--muted); background: var(--panel); border-color: var(--line); }
+
+
+/* -------- 收藏夹页面 -------- */
+
+#pmApp .view-fav[hidden] { display: none !important; }
+
+#pmApp .view-fav { padding: 26px 20px 70px; }
+
+#pmApp .fav-wrap { max-width: 860px; margin: 0 auto; }
+
+#pmApp .fav-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+#pmApp .fav-title { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.2px; }
+
+#pmApp .fav-title b {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#pmApp .fav-clear { margin-left: auto; height: 32px; padding: 0 14px; font-size: 12.5px; }
+
+#pmApp .fav-clear.armed {
+  border-color: var(--bad-line);
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+#pmApp .fav-list { display: flex; flex-direction: column; gap: 14px; }
+
+#pmApp .fav-item {
+  padding: 15px 17px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+#pmApp .fi-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+
+#pmApp .fi-src {
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--brand);
+  background: var(--brand-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#pmApp .fi-no {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#pmApp .fi-del {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: .15s;
+}
+
+#pmApp .fi-del em { font-style: normal; }
+
+#pmApp .fi-del:hover { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad-text); }
+
+#pmApp .fi-star { color: var(--fav); font-size: 12px; }
+#pmApp .fi-del:hover .fi-star { color: var(--bad); }
+
+#pmApp .fi-stem { margin-bottom: 12px; }
+
+#pmApp .fi-fill-stem { font-size: 15.5px; line-height: 2; }
+
+#pmApp .fi-blank {
+  display: inline-block;
+  min-width: 3.6em;
+  margin: 0 3px;
+  border-bottom: 1.5px dashed var(--brand-2);
+  vertical-align: baseline;
+}
+
+#pmApp .fi-opts { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; }
+
+#pmApp .fi-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+#pmApp .fi-opt.ok { border-color: var(--ok-line); background: var(--ok-bg); }
+
+#pmApp .fi-opt-mark { flex: none; width: 15px; font-weight: 800; color: var(--ok); }
+
+#pmApp .fi-opt-key {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--line);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+#pmApp .fi-opt.ok .fi-opt-key { background: var(--ok); border-color: var(--ok); color: #fff; }
+
+#pmApp .fi-opt-text { flex: 1; min-width: 0; word-break: break-word; }
+#pmApp .fi-opt-text p { margin: 0; }
+
+#pmApp .fi-blanks { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+
+#pmApp .fi-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  font-size: 13px;
+}
+
+#pmApp .fi-chip i {
+  font-style: normal;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ok);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+#pmApp .fi-expl {
+  margin-bottom: 12px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+#pmApp .fi-expl .explain-title { margin-bottom: 8px; }
+
+#pmApp .fi-ans-text { margin-bottom: 8px; font-size: 13.5px; color: var(--text); }
+
+#pmApp .fi-ans-text strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+#pmApp .fi-go {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, var(--line));
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: .15s;
+}
+
+#pmApp .fi-go:hover { filter: brightness(.97); transform: translateY(-1px); }
+
+#pmApp .fav-empty {
+  padding: 42px 24px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+#pmApp .fav-empty .fe-star {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--fav-line);
+  background: var(--fav-soft);
+  color: var(--fav);
+  font-size: 20px;
+  line-height: 1;
+}
+
+#pmApp .fav-empty h3 { margin: 0 0 6px; font-size: 15px; }
+
+#pmApp .fav-empty p {
+  margin: 0 auto;
+  max-width: 44ch;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+
+/* -------- 答题卡里已收藏的题号 -------- */
+
+#pmApp .cell.has-fav::after {
+  content: "★";
+  position: absolute;
+  top: -7px;
+  right: -3px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--fav);
+  text-shadow: 0 0 3px var(--card), 0 0 2px var(--card);
+}
+
+
+@media (max-width: 768px) {
+  /* 手机竖屏内容本来就短，垂直居中会把题干顶到屏幕中间，改回自上而下排 */
+  #pmApp .q-inner { margin-top: 0; }
+  #pmApp .view-fav { padding: 16px 12px 44px; }
+  #pmApp .fav-top { gap: 8px; margin-bottom: 12px; }
+  #pmApp .fav-title { font-size: 16px; }
+  #pmApp .fav-clear { height: 30px; padding: 0 11px; font-size: 12px; }
+  #pmApp .fav-item { padding: 12px 13px; border-radius: 12px; }
+  #pmApp .fi-stem { margin-bottom: 10px; }
+  #pmApp .fi-fill-stem { font-size: 14.5px; line-height: 2.1; }
+  #pmApp .fi-opt { padding: 8px 10px; font-size: 13.5px; gap: 7px; }
+  #pmApp .fi-expl { padding: 10px 11px; }
+  #pmApp .fi-go { height: 30px; font-size: 12px; }
+  #pmApp .fav-entry { padding: 11px 12px; gap: 10px; margin-top: 12px; }
+  #pmApp .fe-ico { width: 34px; height: 34px; border-radius: 10px; }
+  #pmApp .fe-ico svg { width: 16px; height: 16px; }
+  #pmApp .fe-title { font-size: 13.5px; }
+  #pmApp .fe-sub { font-size: 11.5px; }
+  #pmApp .fe-go { padding: 5px 10px; font-size: 12px; }
+  #pmApp .fav-btn { height: 23px; padding: 0 9px; font-size: 11px; }
+  #pmApp .fav-btn svg { width: 11px; height: 11px; }
+  /* 答题页的返回按钮在窄屏只留箭头，收藏夹页是独立页面，保留文字更好认 */
+  #pmApp .fav-top .back-btn { padding: 0 11px 0 7px; }
+  #pmApp .fav-top .back-btn span { display: inline; }
+}
+
+@media (max-width: 380px) {
+  #pmApp .fe-go { display: none; }
+  #pmApp .fi-del-tx { display: none; }
+  #pmApp .fi-del { padding: 0 8px; }
+}

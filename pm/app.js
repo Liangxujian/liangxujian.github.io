@@ -9,6 +9,7 @@
   var SOURCE_MD = 'data/questions.txt';
   var SOURCE_DAILY = 'data/daily.txt';
   var LS_KEY = 'pm98_records_v1';
+  var FAV_KEY = 'pm98_favs_v1';
   var BLANK_SPLIT_RE = /（\s*）|\(\s*\)/;
 
   /* ---------------- 状态 ---------------- */
@@ -23,13 +24,24 @@
   };
 
   var records = loadRecords();
+  var favs = loadFavs();
 
   /* ---------------- DOM ---------------- */
   var el = {
     viewHome: document.getElementById('viewHome'),
+    viewFav: document.getElementById('viewFav'),
     viewQuiz: document.getElementById('viewQuiz'),
     homeStats: document.getElementById('homeStats'),
     chapterGroups: document.getElementById('chapterGroups'),
+    favEntry: document.getElementById('favEntry'),
+    favEntryCount: document.getElementById('favEntryCount'),
+    favEntrySub: document.getElementById('favEntrySub'),
+    favList: document.getElementById('favList'),
+    favTitleCount: document.getElementById('favTitleCount'),
+    btnFavBack: document.getElementById('btnFavBack'),
+    btnFavClear: document.getElementById('btnFavClear'),
+    btnFav: document.getElementById('btnFav'),
+    favBtnLabel: document.getElementById('favBtnLabel'),
     quizChapter: document.getElementById('quizChapter'),
     headBar: document.getElementById('headBar'),
     cardBadge: document.getElementById('cardBadge'),
@@ -116,6 +128,85 @@
   function saveRecord(id, rec) {
     records[id] = rec;
     try { localStorage.setItem(LS_KEY, JSON.stringify(records)); } catch (e) { /* 忽略隐私模式下的写入失败 */ }
+  }
+
+  /* ---------------- 收藏（本地存储，按 章节 id + 题序 记） ---------------- */
+
+  function loadFavs() {
+    try {
+      var raw = localStorage.getItem(FAV_KEY);
+      var obj = raw ? JSON.parse(raw) : null;
+      return (obj && typeof obj === 'object') ? obj : {};
+    } catch (e) { return {}; }
+  }
+
+  function persistFavs() {
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) { /* 同上 */ }
+  }
+
+  function qKey(ch, i) { return ch.id + '#' + i; }
+
+  function favTotal() { return Object.keys(favs).length; }
+
+  function isFav(ch, i) { return !!favs[qKey(ch, i)]; }
+
+  function setFav(ch, i, on) {
+    if (on) { favs[qKey(ch, i)] = { at: Date.now() }; }
+    else { delete favs[qKey(ch, i)]; }
+    persistFavs();
+  }
+
+  function findChapter(id) {
+    for (var k = 0; k < CHAPTERS.length; k++) {
+      if (CHAPTERS[k].id === id) return CHAPTERS[k];
+    }
+    return null;
+  }
+
+  /* 题库改动后可能有失效的收藏（章节/题号不存在），启动时清掉 */
+  function pruneFavs() {
+    var changed = false;
+    Object.keys(favs).forEach(function (key) {
+      var cut = key.lastIndexOf('#');
+      var ch = cut > 0 ? findChapter(key.slice(0, cut)) : null;
+      var idx = cut > 0 ? Number(key.slice(cut + 1)) : -1;
+      if (!ch || !ch.questions || !ch.questions[idx]) { delete favs[key]; changed = true; }
+    });
+    if (changed) persistFavs();
+  }
+
+  /* 收藏项 -> {key, ch, index, q, at}，按收藏时间倒序 */
+  function favEntries() {
+    var out = [];
+    Object.keys(favs).forEach(function (key) {
+      var cut = key.lastIndexOf('#');
+      if (cut < 1) return;
+      var ch = findChapter(key.slice(0, cut));
+      var idx = Number(key.slice(cut + 1));
+      if (!ch || !ch.questions || !ch.questions[idx]) return;
+      out.push({ key: key, ch: ch, index: idx, q: ch.questions[idx], at: Number(favs[key] && favs[key].at) || 0 });
+    });
+    out.sort(function (a, b) { return b.at - a.at; });
+    return out;
+  }
+
+  function renderFavBtn() {
+    if (!el.btnFav) return;
+    var on = !!state.chapter && isFav(state.chapter, state.index);
+    el.btnFav.classList.toggle('on', on);
+    el.btnFav.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.btnFav.title = (on ? '取消收藏' : '收藏本题') + '（F）';
+    el.favBtnLabel.textContent = on ? '已收藏' : '收藏';
+  }
+
+  function toggleFav() {
+    var ch = state.chapter;
+    if (!ch) return;
+    var i = state.index;
+    var on = !isFav(ch, i);
+    setFav(ch, i, on);
+    renderFavBtn();
+    toast(on ? '已收藏，可在首页收藏夹回看' : '已取消收藏');
   }
 
   var toastTimer = null;
@@ -329,6 +420,8 @@
       practiced.length ? '<span class="stat-chip">平均正确率 <b>' + pct(avg) + '</b></span>' : ''
     ].join('');
 
+    renderFavEntry();
+
     var groups = [
       { key: 'day', label: '每日一练', desc: '按日期升序 · 选择题 + 填空题', list: dayList },
       { key: 'chapter', label: '章节与套题', desc: '', list: chapterList }
@@ -392,6 +485,115 @@
   }
 
   /* ============================================================
+     收藏夹
+     ============================================================ */
+
+  function renderFavEntry() {
+    var n = favTotal();
+    el.favEntry.classList.toggle('empty', n === 0);
+    el.favEntryCount.textContent = n;
+    el.favEntrySub.textContent = n
+      ? '点开回看题干、正确答案与解析'
+      : '在题目右上角点 ★，把想回看的题收进来';
+  }
+
+  function openFavList() {
+    stopTimer();
+    document.body.classList.remove('quiz-mode');
+    el.viewHome.hidden = true;
+    el.viewQuiz.hidden = true;
+    el.viewFav.hidden = false;
+    renderFavList();
+    window.scrollTo(0, 0);
+  }
+
+  function closeFavList() {
+    el.viewFav.hidden = true;
+    el.viewHome.hidden = false;
+    renderHome();
+    window.scrollTo(0, 0);
+  }
+
+  function renderFavList() {
+    var list = favEntries();
+    el.favTitleCount.textContent = list.length ? list.length + ' 题' : '';
+    el.btnFavClear.hidden = !list.length;
+    el.btnFavClear.classList.remove('armed');
+    el.btnFavClear.textContent = '清空收藏';
+
+    if (!list.length) {
+      el.favList.innerHTML =
+        '<div class="fav-empty">' +
+          '<span class="fe-star" aria-hidden="true">★</span>' +
+          '<h3>还没有收藏的题目</h3>' +
+          '<p>做题时点题干右上角的 ★（或按 F 键），题目会收进这里。收藏夹直接给出题干、正确选项和完整解析，方便快速回看。</p>' +
+        '</div>';
+      return;
+    }
+
+    el.favList.innerHTML = list.map(favCard).join('');
+    bindZoom(el.favList);
+  }
+
+  function favCard(e) {
+    var ch = e.ch, q = e.q, i = e.index;
+    var isFill = q.type === 'fill';
+    var srcLabel = ch.kind === 'day'
+      ? (ch.title + (ch.tag ? ' · ' + ch.tag : ''))
+      : ch.title;
+
+    var stem = isFill ? fillStemHtml(q) : mdToHtml(q.stem);
+    var body = isFill ? blankAnswerChips(q) : favOptions(q);
+    var explain = q.explain ? mdToHtml(q.explain) : '<p class="muted">本题暂无解析。</p>';
+    if (isFill && q.answerText) {
+      explain = '<div class="fi-ans-text"><strong>原题答案</strong>' + inlineBlock(q.answerText) + '</div>' + explain;
+    }
+
+    return '<article class="fav-item" data-key="' + esc(e.key) + '">' +
+      '<div class="fi-head">' +
+        '<span class="fi-src">' + esc(srcLabel) + '</span>' +
+        '<span class="fi-no">第 ' + (i + 1) + ' 题</span>' +
+        '<button class="fi-del" type="button" data-fav-del="' + esc(e.key) + '" title="取消收藏">' +
+          '<span class="fi-star" aria-hidden="true">★</span><em class="fi-del-tx">取消收藏</em>' +
+        '</button>' +
+      '</div>' +
+      '<div class="fi-stem md">' + stem + '</div>' +
+      body +
+      '<div class="fi-expl"><div class="explain-title">解析</div><div class="md">' + explain + '</div></div>' +
+      '<button class="fi-go" type="button" data-go-ch="' + esc(ch.id) + '" data-go-idx="' + i + '">去这道题练一遍 →</button>' +
+      '</article>';
+  }
+
+  /* 填空题干：把空括号换成虚线空位 */
+  function fillStemHtml(q) {
+    var segs = String(q.stem).split(BLANK_SPLIT_RE);
+    var html = '';
+    segs.forEach(function (seg, k) {
+      if (seg) html += inlineBlock(seg);
+      if (k < segs.length - 1) html += '<span class="fi-blank"></span>';
+    });
+    return '<div class="fill-stem fi-fill-stem">' + html + '</div>';
+  }
+
+  function blankAnswerChips(q) {
+    return '<div class="fi-blanks">' + q.blanks.map(function (b, k) {
+      return '<span class="fi-chip"><i>' + (k + 1) + '</i>' + esc(b) + '</span>';
+    }).join('') + '</div>';
+  }
+
+  /* 选择题：正确项绿底打勾，其余照旧列出 */
+  function favOptions(q) {
+    return '<div class="fi-opts">' + q.options.map(function (o) {
+      var ok = o.key === q.answer;
+      return '<div class="fi-opt' + (ok ? ' ok' : '') + '">' +
+        '<span class="fi-opt-mark">' + (ok ? '✓' : '') + '</span>' +
+        '<span class="fi-opt-key">' + esc(o.key) + '</span>' +
+        '<span class="fi-opt-text">' + inlineMd(o.text).replace(/\n/g, '<br>') + '</span>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  /* ============================================================
      答题流程
      ============================================================ */
 
@@ -402,10 +604,7 @@
   function doneCount() { return Object.keys(state.results).length; }
 
   function startChapter(id) {
-    var ch = null;
-    for (var k = 0; k < CHAPTERS.length; k++) {
-      if (CHAPTERS[k].id === id) { ch = CHAPTERS[k]; break; }
-    }
+    var ch = findChapter(id);
     if (!ch) return;
 
     state.chapter = ch;
@@ -419,6 +618,7 @@
     closeAllModals();
     document.body.classList.add('quiz-mode');
     el.viewHome.hidden = true;
+    el.viewFav.hidden = true;
     el.viewQuiz.hidden = false;
     el.quizChapter.textContent = ch.kind === 'day' ? '每日一练 · ' + ch.title : ch.title;
     el.quizChapter.title = el.quizChapter.textContent;
@@ -435,6 +635,7 @@
     state.finished = false;
     document.body.classList.remove('quiz-mode');
     el.viewQuiz.hidden = true;
+    el.viewFav.hidden = true;
     el.viewHome.hidden = false;
     closeAllModals();
     renderHome();
@@ -497,6 +698,7 @@
     bindZoom(el.qOptions);
 
     renderExplain();
+    renderFavBtn();
     updateActions();
     updateProgress();
   }
@@ -782,6 +984,7 @@
       var cls = 'cell';
       if (r) { done++; if (r.correct) ok++; cls += r ? (r.correct ? ' correct' : ' wrong') : ''; }
       if (i === state.index) cls += ' current';
+      if (isFav(ch, i)) cls += ' has-fav';
       return '<button type="button" class="' + cls + '" data-jump="' + i + '">' + (i + 1) + '</button>';
     }).join('');
 
@@ -909,6 +1112,49 @@
 
   el.btnBack.addEventListener('click', tryBack);
   el.btnCard.addEventListener('click', openCard);
+  el.btnFav.addEventListener('click', toggleFav);
+
+  /* 收藏夹入口 / 返回 / 清空 / 单条取消 / 去原题 */
+  el.favEntry.addEventListener('click', openFavList);
+  el.btnFavBack.addEventListener('click', closeFavList);
+
+  el.btnFavClear.addEventListener('click', function () {
+    if (!el.btnFavClear.classList.contains('armed')) {
+      el.btnFavClear.classList.add('armed');
+      el.btnFavClear.textContent = '再点一次清空';
+      setTimeout(function () {
+        if (!el.btnFavClear.classList.contains('armed')) return;
+        el.btnFavClear.classList.remove('armed');
+        el.btnFavClear.textContent = '清空收藏';
+      }, 3200);
+      return;
+    }
+    favs = {};
+    persistFavs();
+    renderFavList();
+    toast('已清空收藏');
+  });
+
+  el.favList.addEventListener('click', function (e) {
+    var del = e.target.closest('[data-fav-del]');
+    if (del) {
+      var key = del.dataset.favDel;
+      if (favs[key]) {
+        delete favs[key];
+        persistFavs();
+        renderFavList();
+        toast('已取消收藏');
+      }
+      return;
+    }
+    var go = e.target.closest('[data-go-ch]');
+    if (go) {
+      var chId = go.dataset.goCh;
+      var idx = Number(go.dataset.goIdx) || 0;
+      startChapter(chId);
+      jumpTo(idx);
+    }
+  });
 
   el.qOptions.addEventListener('click', function (e) {
     var opt = e.target.closest('.opt');
@@ -975,6 +1221,7 @@
     }
 
     var k = String(e.key || '').toUpperCase();
+    if (k === 'F' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); toggleFav(); return; }
     var map = { '1': 'A', '2': 'B', '3': 'C', '4': 'D' };
     if (map[k]) { e.preventDefault(); selectOption(map[k]); return; }
     if (/^[A-D]$/.test(k) && e.altKey === false && !e.ctrlKey && !e.metaKey) {
@@ -1045,6 +1292,7 @@
         });
         CHAPTERS = days.concat(chapters);
         if (!CHAPTERS.length) throw new Error('题库解析结果为空');
+        pruneFavs();
         renderHome();
       })
       .catch(function (err) {
