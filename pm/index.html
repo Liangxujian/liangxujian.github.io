@@ -79,7 +79,7 @@
     <div class="article-entry" itemprop="articleBody">
        
   
-<link rel="stylesheet" href="./pm.css">
+<link rel="stylesheet" href="./pm.css?v=20261225j">
 
 <!-- 先落主题再渲染，避免深色用户看到白屏闪一下 -->
 <script>
@@ -222,81 +222,83 @@
       </div>
     </footer>
 
-    <!-- 弹窗：答题卡 -->
-    <div class="modal" id="modalCard" hidden>
-      <div class="modal-mask" data-close="card"></div>
-      <div class="modal-card wide" role="dialog" aria-modal="true" aria-label="答题卡">
-        <div class="modal-head">
-          <h3>答题卡</h3>
-          <button class="close-btn" type="button" data-close="card" aria-label="关闭">×</button>
-        </div>
-        <div class="card-stats" id="cardStats"></div>
-        <div class="card-grid" id="cardGrid"></div>
-        <div class="card-legend">
-          <span><i class="dot ok"></i>正确</span>
-          <span><i class="dot bad"></i>错误</span>
-          <span><i class="dot todo"></i>未做</span>
-          <span class="legend-tip">点击序号跳转</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 弹窗：未做完确认 -->
-    <div class="modal" id="modalConfirm" hidden>
-      <div class="modal-mask" data-close="confirm"></div>
-      <div class="modal-card small" role="dialog" aria-modal="true" aria-label="确认返回">
-        <div class="confirm-icon">!</div>
-        <h3>题目尚未做完</h3>
-        <p class="confirm-text">返回章节界面将清空本次答题进度，确定要离开吗？</p>
-        <div class="modal-actions">
-          <button class="btn ghost" id="btnStay" type="button">继续做题</button>
-          <button class="btn danger" id="btnLeave" type="button">确认返回</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 弹窗：导入进度确认 -->
-    <div class="modal" id="modalImport" hidden>
-      <div class="modal-mask" data-close="import"></div>
-      <div class="modal-card small" role="dialog" aria-modal="true" aria-label="确认导入">
-        <div class="confirm-icon">↑</div>
-        <h3>导入这份进度？</h3>
-        <p class="confirm-text" id="importInfo">备份内容</p>
-        <div class="modal-actions">
-          <button class="btn ghost" id="btnImportCancel" type="button">取消</button>
-          <button class="btn primary" id="btnImportOk" type="button">覆盖导入</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 弹窗：完成结果（只展示，右上角关闭，关掉后停在最后一题看解析） -->
-    <div class="modal" id="modalResult" hidden>
-      <div class="modal-mask" data-close="result"></div>
-      <div class="modal-card result" role="dialog" aria-modal="true" aria-label="练习结果">
-        <button class="close-btn result-close" type="button" data-close="result" aria-label="关闭">×</button>
-        <div class="result-ring" id="resultRing">
-          <svg viewBox="0 0 120 120" aria-hidden="true">
-            <circle class="ring-bg" cx="60" cy="60" r="52"/>
-            <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"/>
-          </svg>
-          <div class="ring-center">
-            <strong id="resultPct">0%</strong>
-            <span>正确率</span>
-          </div>
-        </div>
-        <h3 id="resultTitle">本章完成</h3>
-        <p class="result-sub" id="resultSub"></p>
-      </div>
-    </div>
-
   </section>
+
+  <!-- 弹窗统一放在三个视图之外，避免被 display:none 的视图藏起来（导入弹窗曾因此完全看不见） -->
+
+  <!-- 弹窗：答题卡 -->
+  <div class="modal" id="modalCard" hidden>
+    <div class="modal-mask" data-close="card"></div>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-label="答题卡">
+      <div class="modal-head">
+        <h3>答题卡</h3>
+        <button class="close-btn" type="button" data-close="card" aria-label="关闭">×</button>
+      </div>
+      <div class="card-stats" id="cardStats"></div>
+      <div class="card-grid" id="cardGrid"></div>
+      <div class="card-legend">
+        <span><i class="dot ok"></i>正确</span>
+        <span><i class="dot bad"></i>错误</span>
+        <span><i class="dot todo"></i>未做</span>
+        <span class="legend-tip">点击序号跳转</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：未做完确认 -->
+  <div class="modal" id="modalConfirm" hidden>
+    <div class="modal-mask" data-close="confirm"></div>
+    <div class="modal-card small" role="dialog" aria-modal="true" aria-label="确认返回">
+      <div class="confirm-icon">!</div>
+      <h3>题目尚未做完</h3>
+      <p class="confirm-text">返回章节界面将清空本次答题进度，确定要离开吗？</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="btnStay" type="button">继续做题</button>
+        <button class="btn danger" id="btnLeave" type="button">确认返回</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：导入进度确认 -->
+  <div class="modal" id="modalImport" hidden>
+    <div class="modal-mask" data-close="import"></div>
+    <div class="modal-card small" role="dialog" aria-modal="true" aria-label="确认导入">
+      <div class="confirm-icon">↑</div>
+      <h3>导入这份进度？</h3>
+      <p class="confirm-text" id="importInfo">备份内容</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="btnImportCancel" type="button">取消</button>
+        <button class="btn primary" id="btnImportOk" type="button">覆盖导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：完成结果（只展示，右上角关闭，关掉后停在最后一题看解析） -->
+  <div class="modal" id="modalResult" hidden>
+    <div class="modal-mask" data-close="result"></div>
+    <div class="modal-card result" role="dialog" aria-modal="true" aria-label="练习结果">
+      <button class="close-btn result-close" type="button" data-close="result" aria-label="关闭">×</button>
+      <div class="result-ring" id="resultRing">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-bg" cx="60" cy="60" r="52"/>
+          <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"/>
+        </svg>
+        <div class="ring-center">
+          <strong id="resultPct">0%</strong>
+          <span>正确率</span>
+        </div>
+      </div>
+      <h3 id="resultTitle">本章完成</h3>
+      <p class="result-sub" id="resultSub"></p>
+    </div>
+  </div>
 
   <div class="toast" id="toast" hidden></div>
 
 </div>
 
-<script src="./parser.js"></script>
-<script src="./app.js"></script>
+<script src="./parser.js?v=20261225j"></script>
+<script src="./app.js?v=20261225j"></script>
  
       <!-- reward -->
       

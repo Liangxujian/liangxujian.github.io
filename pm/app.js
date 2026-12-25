@@ -25,7 +25,8 @@
     finished: false,
     mode: 'exam',  // exam：正常做题 / review：只读回看
     reviewHasMine: false, // 回看时是否回放了上一次的真实作答
-    reviewMine: null      // 上一次的逐题作答 { 题序: result }
+    reviewMine: null,     // 上一次的逐题作答 { 题序: result }
+    solo: null            // 从收藏夹进来只练一道题：{index, from}，不写章节记录
   };
 
   var records = loadRecords();
@@ -106,6 +107,21 @@
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
 
   function pct(x) { return Math.round((x || 0) * 100) + '%'; }
+
+  /* 正确率统一成 0~1：早期/外部备份里可能存的是 0~100 的百分数，别算出 5000% 这种鬼数字 */
+  function normAcc(x) {
+    var n = Number(x);
+    if (!isFinite(n) || n <= 0) return 0;
+    if (n > 1.5) n = n / 100;
+    return Math.min(1, n);
+  }
+
+  /* 时间统一成时间戳：备份里可能是 "2026-12-01 10:00" 这样的字符串 */
+  function normAt(x) {
+    if (typeof x === 'number' && isFinite(x)) return x;
+    var t = Date.parse(String(x == null ? '' : x).replace(/-/g, '/').trim());
+    return isFinite(t) ? t : 0;
+  }
 
   function fmtClock(ms) {
     var s = Math.floor(ms / 1000);
@@ -297,46 +313,105 @@
     if (!file) return;
     var fr = new FileReader();
     fr.onload = function () {
+      /* 有些编辑器/下载会带 BOM，先去掉再解析 */
+      var text = String(fr.result || '').replace(/^\uFEFF/, '').trim();
       var data = null;
-      try { data = JSON.parse(String(fr.result)); } catch (e) { data = null; }
-      if (!data || typeof data !== 'object') { toast('这个文件不是有效的备份 JSON'); return; }
+      try { data = JSON.parse(text); } catch (e) { data = null; }
+      if (!data || typeof data !== 'object') { toast('这个文件不是有效的备份 JSON（内容不是 JSON 格式）', 3200); return; }
       var has = (data.records && typeof data.records === 'object') ||
         (data.answers && typeof data.answers === 'object') ||
         (data.favs && typeof data.favs === 'object');
-      if (!has) { toast('文件里没有可导入的进度'); return; }
+      if (!has) { toast('文件里没有可导入的进度（缺 records / answers / favs）', 3200); return; }
 
       pendingImport = data;
       var nr = countKeys(data.records);
       var na = countKeys(data.answers);
       var nf = countKeys(data.favs);
+      var lost = importMissing(data);
       el.importInfo.innerHTML =
         '这份备份里有 <b>' + nr + '</b> 章做题记录、<b>' + na + '</b> 章逐题作答、<b>' + nf + '</b> 题收藏。' +
-        '<br>导入会按章节覆盖：备份里有的章节替换当前记录，备份里没有的保持不动。';
+        '<br>导入会按章节覆盖：备份里有的章节替换当前记录，备份里没有的保持不动。' +
+        (lost ? '<br><b>注意：</b>其中 ' + lost + ' 项在当前题库里找不到对应章节（可能来自旧版题库），会跳过。' : '');
       openModal('import');
     };
-    fr.onerror = function () { toast('读取文件失败，换一个再试'); };
+    fr.onerror = function () { toast('读取文件失败，换一个再试', 3200); };
     fr.readAsText(file);
+  }
+
+  /* 备份里有多少章/多少收藏在当前题库中已找不到（用于导入前提示、导入后核对） */
+  function countMissingOf(keys) {
+    var miss = 0;
+    keys.forEach(function (key) {
+      var cut = key.lastIndexOf('#');
+      var ch = cut > 0 ? findChapter(key.slice(0, cut)) : findChapter(key);
+      if (!ch) { miss++; return; }
+      if (cut > 0) {
+        var idx = Number(key.slice(cut + 1));
+        if (!ch.questions || !ch.questions[idx]) miss++;
+      }
+    });
+    return miss;
+  }
+  function importMissing(data) {
+    var miss = 0;
+    if (data.records) miss += countMissingOf(Object.keys(data.records));
+    if (data.answers) miss += countMissingOf(Object.keys(data.answers));
+    if (data.favs) miss += countMissingOf(Object.keys(data.favs));
+    return miss;
   }
 
   function applyImport() {
     if (!pendingImport) return;
     var p = pendingImport;
+    var got = { rec: 0, ans: 0, fav: 0, skip: 0 };
+
     if (p.records && typeof p.records === 'object') {
-      Object.keys(p.records).forEach(function (k) { records[k] = p.records[k]; });
+      Object.keys(p.records).forEach(function (k) {
+        if (!findChapter(k)) { got.skip++; return; }
+        var r = p.records[k] || {};
+        records[k] = {
+          at: normAt(r.at) || Date.now(),
+          accuracy: normAcc(r.accuracy),
+          correct: Number(r.correct) || 0,
+          total: Number(r.total) || 0,
+          duration: Number(r.duration) || 0
+        };
+        got.rec++;
+      });
       try { localStorage.setItem(LS_KEY, JSON.stringify(records)); } catch (e) { /* 忽略写入失败 */ }
     }
     if (p.answers && typeof p.answers === 'object') {
-      Object.keys(p.answers).forEach(function (k) { answers[k] = p.answers[k]; });
+      Object.keys(p.answers).forEach(function (k) {
+        if (!findChapter(k)) { got.skip++; return; }
+        answers[k] = p.answers[k];
+        got.ans++;
+      });
       persistAnswers();
     }
     if (p.favs && typeof p.favs === 'object') {
-      Object.keys(p.favs).forEach(function (k) { favs[k] = p.favs[k]; });
+      Object.keys(p.favs).forEach(function (k) {
+        var cut = k.lastIndexOf('#');
+        var ch = cut > 0 ? findChapter(k.slice(0, cut)) : null;
+        if (!ch || !ch.questions || !ch.questions[Number(k.slice(cut + 1))]) { got.skip++; return; }
+        favs[k] = p.favs[k];
+        got.fav++;
+      });
       persistFavs();
     }
     pendingImport = null;
     closeModal('import');
     renderHome();
-    toast('进度已导入');
+
+    var parts = [];
+    if (got.rec) parts.push(got.rec + ' 章记录');
+    if (got.ans) parts.push(got.ans + ' 章逐题作答');
+    if (got.fav) parts.push(got.fav + ' 题收藏');
+    var skipped = got.skip ? '，' + got.skip + ' 项章节已失效跳过' : '';
+    if (!parts.length) {
+      toast('备份里的章节在当前题库里都找不到，可能来自旧版题库，无法导入', 4200);
+      return;
+    }
+    toast('已导入 ' + parts.join(' · ') + skipped, 3200);
   }
 
   /* 题库改动后可能有失效的收藏（章节/题号不存在），启动时清掉 */
@@ -351,7 +426,7 @@
     if (changed) persistFavs();
   }
 
-  /* 收藏项 -> {key, ch, index, q, at}，按收藏时间倒序 */
+  /* 收藏项 -> {key, ch, index, q, at}，按收藏时间正序：早收的在前，最新收的排在末尾 */
   function favEntries() {
     var out = [];
     Object.keys(favs).forEach(function (key) {
@@ -362,7 +437,7 @@
       if (!ch || !ch.questions || !ch.questions[idx]) return;
       out.push({ key: key, ch: ch, index: idx, q: ch.questions[idx], at: Number(favs[key] && favs[key].at) || 0 });
     });
-    out.sort(function (a, b) { return b.at - a.at; });
+    out.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
     return out;
   }
 
@@ -386,7 +461,7 @@
   }
 
   var toastTimer = null;
-  function toast(msg) {
+  function toast(msg, ms) {
     el.toast.textContent = msg;
     el.toast.hidden = false;
     requestAnimationFrame(function () { el.toast.classList.add('show'); });
@@ -394,7 +469,15 @@
     toastTimer = setTimeout(function () {
       el.toast.classList.remove('show');
       setTimeout(function () { el.toast.hidden = true; }, 220);
-    }, 1700);
+    }, ms || 1700);
+  }
+
+  /* 切视图时把上一条提示清掉，否则在收藏夹里说的话会飘到别的页面上 */
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    el.toast.classList.remove('show');
+    el.toast.hidden = true;
   }
 
   /* ============================================================
@@ -584,7 +667,7 @@
     var avg = 0;
     if (practiced.length) {
       avg = practiced.reduce(function (s, c) {
-        var a = Number(records[c.id].accuracy) || 0;
+        var a = normAcc(records[c.id].accuracy);
         return s + a;
       }, 0) / practiced.length;
     }
@@ -643,7 +726,7 @@
 
   function chapterCard(c) {
     var rec = records[c.id];
-    var acc = rec ? Math.max(0, Math.min(1, Number(rec.accuracy) || 0)) : 0;
+    var acc = rec ? normAcc(rec.accuracy) : 0;
     var low = !!rec && acc < 0.6;
     var isDay = c.kind === 'day';
     var fillCount = isDay ? c.questions.filter(function (q) { return q.type === 'fill'; }).length : 0;
@@ -659,7 +742,7 @@
             : c.questions.length + ' 题 · 选择 ' + (c.questions.length - fillCount) + ' · 填空 ' + fillCount) + '</span>'
         : (c.sub ? '<span class="cc-sub">' + esc(c.sub) + '</span>' : '')) +
       '<span class="cc-meta">' +
-        '<span class="cc-time">' + (rec ? '上次 ' + fmtDate(rec.at) : '尚未练习') + '</span>' +
+        '<span class="cc-time">' + (rec ? '<span class="cc-when">上次 </span>' + (fmtDate(normAt(rec.at)) || '—') : '尚未练习') + '</span>' +
         (rec
           ? '<span class="cc-acc' + (low ? ' low' : '') + '">' + pct(acc) + '</span>'
           : '<span class="cc-acc none">—</span>') +
@@ -694,13 +777,25 @@
       : '在题目右上角点 ★，把想回看的题收进来';
   }
 
+  /* 主题把滚动放在 main.content 上，window.scrollTo 对它是无效的，位置还原必须操作这一层 */
+  function scrollRoot() {
+    return document.querySelector('main.content') || document.scrollingElement || document.documentElement;
+  }
+  function scrollGet() { var r = scrollRoot(); return r ? (r.scrollTop || 0) : 0; }
+  function scrollSet(y) { var r = scrollRoot(); if (r) r.scrollTop = Math.max(0, y || 0); }
+
+  /* 从收藏夹进单题练习时记住来源卡片和滚动位置，练完返回原位 */
+  var favBack = null;
+
   function openFavList() {
+    hideToast();
     stopTimer();
     document.body.classList.remove('quiz-mode');
     el.viewHome.hidden = true;
     el.viewQuiz.hidden = true;
     el.viewFav.hidden = false;
     renderFavList();
+    scrollSet(0);
     window.scrollTo(0, 0);
   }
 
@@ -708,7 +803,56 @@
     el.viewFav.hidden = true;
     el.viewHome.hidden = false;
     renderHome();
+    scrollSet(0);
     window.scrollTo(0, 0);
+  }
+
+  /* 单题练习结束回到收藏夹：不整表重渲染，保住滚动位置，并把刚练过的那张卡高亮一下 */
+  function returnToFav() {
+    hideToast();
+    var back = favBack;
+    favBack = null;
+
+    stopTimer();
+    state.chapter = null;
+    state.finished = false;
+    state.mode = 'exam';
+    state.solo = null;
+    el.btnCard.hidden = false;
+    el.btnPrev.hidden = false;
+    el.btnNext.hidden = false;
+    document.body.classList.remove('quiz-mode');
+    document.body.classList.remove('review-mode');
+    document.body.classList.remove('solo-mode');
+    el.timer.hidden = false;
+    el.reviewNote.hidden = true;
+    el.viewQuiz.hidden = true;
+    el.viewHome.hidden = true;
+    el.viewFav.hidden = false;
+    closeAllModals();
+    renderHome();
+
+    var alive = back && back.key && favs[back.key] && findChapter(String(back.key).split('#')[0]);
+    if (!alive) {
+      /* 练题时把这道题取消收藏了：列表变了，只能重排，位置按原值尽量靠近 */
+      renderFavList();
+      scrollSet(back ? back.y : 0);
+      requestAnimationFrame(function () { scrollSet(back ? back.y : 0); });
+      return;
+    }
+
+    /* 高亮同步加上，不放进 rAF：后台标签页里 rAF 可能长时间不触发，高亮就丢了 */
+    var card = el.favList.querySelector('.fav-item[data-key="' + back.key + '"]');
+    if (card) {
+      if (card.__flashTimer) clearTimeout(card.__flashTimer);
+      card.classList.add('just-practiced');
+      card.__flashTimer = setTimeout(function () {
+        card.classList.remove('just-practiced');
+        card.__flashTimer = null;
+      }, 1500);
+    }
+    scrollSet(back.y);
+    requestAnimationFrame(function () { scrollSet(back.y); });
   }
 
   function renderFavList() {
@@ -757,7 +901,7 @@
       '<div class="fi-stem md">' + stem + '</div>' +
       body +
       '<div class="fi-expl"><div class="explain-title">解析</div><div class="md">' + explain + '</div></div>' +
-      '<button class="fi-go" type="button" data-go-ch="' + esc(ch.id) + '" data-go-idx="' + i + '">去这道题练一遍 →</button>' +
+      '<button class="fi-go" type="button" data-go-ch="' + esc(ch.id) + '" data-go-idx="' + i + '">只练这道题 →</button>' +
       '</article>';
   }
 
@@ -800,7 +944,8 @@
 
   function doneCount() { return Object.keys(state.results).length; }
 
-  function startChapter(id, mode) {
+  function startChapter(id, mode, soloIdx, from) {
+    hideToast();
     var ch = findChapter(id);
     if (!ch) return;
 
@@ -814,6 +959,10 @@
     state.finished = false;
     state.reviewHasMine = false;
     state.reviewMine = null;
+
+    /* 收藏夹里「练这道题」：只练这一道，不写章节记录、不动逐题作答 */
+    state.solo = (soloIdx == null) ? null : { index: Number(soloIdx) || 0, from: from === 'fav' ? 'fav' : 'home' };
+    if (state.solo) state.index = Math.max(0, Math.min(state.solo.index, ch.questions.length - 1));
 
     /* 回看：有上次的逐题作答就原样回放（你选的/你填的 + 对错），
        没有就退回「标准答案」只读版。两种情况都只读、不计时、不记录 */
@@ -846,8 +995,14 @@
     el.viewHome.hidden = true;
     el.viewFav.hidden = true;
     el.viewQuiz.hidden = false;
+    el.btnCard.hidden = !!state.solo;
+    el.btnPrev.hidden = !!state.solo;
+    el.btnNext.hidden = !!state.solo;
+    document.body.classList.toggle('solo-mode', !!state.solo);
     var base = ch.kind === 'day' ? '每日一练 · ' + ch.title : ch.title;
-    el.quizChapter.textContent = state.mode === 'review' ? '回看 · ' + base : base;
+    el.quizChapter.textContent = state.solo
+      ? '单题练习 · ' + base + ' 第 ' + (state.index + 1) + ' 题'
+      : (state.mode === 'review' ? '回看 · ' + base : base);
     el.quizChapter.title = el.quizChapter.textContent;
 
     renderQuestion();
@@ -866,12 +1021,18 @@
   }
 
   function goHome() {
+    hideToast();
     stopTimer();
     state.chapter = null;
     state.finished = false;
     state.mode = 'exam';
+    state.solo = null;
+    el.btnCard.hidden = false;
+    el.btnPrev.hidden = false;
+    el.btnNext.hidden = false;
     document.body.classList.remove('quiz-mode');
     document.body.classList.remove('review-mode');
+    document.body.classList.remove('solo-mode');
     el.timer.hidden = false;
     el.reviewNote.hidden = true;
     el.viewQuiz.hidden = true;
@@ -879,6 +1040,7 @@
     el.viewHome.hidden = false;
     closeAllModals();
     renderHome();
+    scrollSet(0);
     window.scrollTo(0, 0);
   }
 
@@ -890,7 +1052,9 @@
     var isFill = q.type === 'fill';
     var pick = res ? res.choice : state.picks[i];
 
-    el.qNo.textContent = '第 ' + (i + 1) + ' / ' + ch.questions.length + ' 题';
+    el.qNo.textContent = state.solo
+      ? '第 ' + (i + 1) + ' 题 · 单题练习'
+      : '第 ' + (i + 1) + ' / ' + ch.questions.length + ' 题';
     el.qStars.textContent = q.stars ? new Array(q.stars + 1).join('★') : '';
     el.qStars.title = q.stars ? '重点题' : '';
 
@@ -1087,6 +1251,7 @@
     var rv = state.mode === 'review';
     /* 回看且没有历史作答时才走「标准答案」措辞；有作答就按真实对错讲 */
     var rvStd = rv && !state.reviewHasMine;
+    var extraNote = rv ? '回看中' : (state.solo ? '单题练习' : '已答 ' + doneCount() + ' / ' + state.chapter.questions.length);
     var detail = '';
 
     if (q.type === 'fill') {
@@ -1108,7 +1273,7 @@
             '<strong>' + title + '</strong>' +
             '<span>' + note + '</span>' +
           '</div>' +
-          '<span class="verdict-extra">' + (rv ? '回看中' : '已答 ' + doneCount() + ' / ' + state.chapter.questions.length) + '</span>' +
+          '<span class="verdict-extra">' + extraNote + '</span>' +
         '</div>' +
         '<div class="explain-title">' + (rvStd ? '各空标准答案' : '逐空核对') + '</div>' +
         '<div class="fill-answers">' +
@@ -1135,7 +1300,7 @@
               ? '正确选项 ' + esc(q.answer)
               : '你的选择 ' + esc(res.choice) + ' · 正确答案 ' + esc(q.answer)) + '</span>' +
           '</div>' +
-          '<span class="verdict-extra">' + (rv ? '回看中' : '已答 ' + doneCount() + ' / ' + state.chapter.questions.length) + '</span>' +
+          '<span class="verdict-extra">' + extraNote + '</span>' +
         '</div>' +
         '<div class="explain-title">答案解析</div>' +
         '<div class="md">' + (q.explain ? mdToHtml(q.explain) : '<p class="muted">本题暂无解析。</p>') + '</div>';
@@ -1168,6 +1333,12 @@
   }
 
   function updateProgress() {
+    if (state.solo) {
+      var ok = state.results[state.index] ? 1 : 0;
+      el.cardBadge.textContent = ok + '/1';
+      el.headBar.style.width = ok ? '100%' : '0%';
+      return;
+    }
     var total = state.chapter.questions.length;
     var done = doneCount();
     el.cardBadge.textContent = done + '/' + total;
@@ -1217,6 +1388,13 @@
       el.qStem.querySelector('.blank.bad, .blank.ok');
     if (node && node.scrollIntoView) {
       try { node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { }
+    }
+
+    if (state.solo) {
+      /* 单题练习只给这道题判分看解析，不写章节记录，避免把整章正确率覆盖掉 */
+      stopTimer();
+      toast(state.results[i].correct ? '这道题答对了，点左上角返回收藏夹' : '这道题答错了，下拉看解析，点左上角返回收藏夹', 3000);
+      return;
     }
 
     if (doneCount() === state.chapter.questions.length) finish();
@@ -1417,6 +1595,11 @@
 
   function tryBack() {
     if (!state.chapter) { goHome(); return; }
+    /* 单题练习：回到收藏夹原位置，不弹「还没做完」 */
+    if (state.solo) {
+      if (state.solo.from === 'fav') { returnToFav(); } else { goHome(); }
+      return;
+    }
     var total = state.chapter.questions.length;
     var done = doneCount();
     // 未做完（含一题未答）就提前返回：提示会清空本次进度
@@ -1556,8 +1739,9 @@
     if (go) {
       var chId = go.dataset.goCh;
       var idx = Number(go.dataset.goIdx) || 0;
-      startChapter(chId);
-      jumpTo(idx);
+      var item = go.closest('.fav-item');
+      favBack = { key: item ? item.getAttribute('data-key') : null, y: scrollGet() };
+      startChapter(chId, null, idx, 'fav');
     }
   });
 
